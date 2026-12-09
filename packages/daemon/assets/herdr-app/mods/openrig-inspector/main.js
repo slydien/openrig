@@ -212,6 +212,7 @@ export default class OpenRigInspector extends View {
           .when(Boolean(seat.herdrAddress), (el) =>
             el.child(
               h_flex()
+                .flex_wrap()
                 .gap(8)
                 .child(btn("insp-stage", "Open in Stage", t.solid, t.solid_foreground, () => this.openInStage(seat)))
                 .child(btn("insp-popout", "Pop out", t.raised, t.foreground, () => this.popOut(seat)))
@@ -243,6 +244,7 @@ export default class OpenRigInspector extends View {
           .child(div().text_size(12).font_semibold().text_color(t.muted).child("SWITCH RUNTIME"))
           .child(
             h_flex()
+              .flex_wrap()
               .gap(6)
               .children(
                 RUNTIMES.map((rt) =>

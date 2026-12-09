@@ -353,10 +353,12 @@ export default class OpenRigExplorer extends View {
 
     return h_flex()
       .size_full()
+      .min_w(0)
       .gap(16)
       .child(
         v_flex()
-          .w(310)
+          .w(280)
+          .flex_none()
           .h_full()
           .gap(10)
           .child(
@@ -416,6 +418,7 @@ export default class OpenRigExplorer extends View {
         v_flex()
           .id("spec-detail-pane")
           .flex_1()
+          .min_w(0)
           .h_full()
           .overflow_y_scrollbar()
           .p(18)
@@ -425,25 +428,30 @@ export default class OpenRigExplorer extends View {
           .border(1)
           .border_color(t.border)
           .when(!active, (el) =>
-            el.child(div().text_size(14).text_color(t.dim).child("Select a spec on the left to inspect or launch it.")),
+            el.child(div().w_full().text_size(14).text_color(t.dim).child("Select a spec on the left to inspect or launch it.")),
           )
           .when(Boolean(active), (el) =>
             el
               .child(
                 h_flex()
+                  .w_full()
+                  .min_w(0)
                   .items_center()
                   .justify_between()
                   .gap(12)
                   .child(
                     v_flex()
+                      .flex_1()
+                      .min_w(0)
                       .gap(3)
-                      .child(div().text_size(18).font_semibold().text_color(t.foreground).child(active.name || active.id))
-                      .child(div().text_size(12).text_color(t.dim).child(`${active.kind || "spec"} · v${active.version || "1.0"} · ${active.relativePath || active.sourcePath || ""}`)),
+                      .child(div().w_full().text_size(18).font_semibold().text_color(t.foreground).truncate().child(active.name || active.id))
+                      .child(div().w_full().text_size(12).text_color(t.dim).truncate().child(`${active.kind || "spec"} · v${active.version || "1.0"} · ${active.relativePath || active.sourcePath || ""}`)),
                   )
                   .when(active.kind === "rig", (b) =>
                     b.child(
                       div()
                         .id("spec-launch-btn")
+                        .flex_none()
                         .px(16)
                         .h(34)
                         .flex()
@@ -460,11 +468,13 @@ export default class OpenRigExplorer extends View {
                   ),
               )
               .when(Boolean(active.summary), (s) =>
-                s.child(div().text_size(14).text_color(t.muted).child(active.summary)),
+                s.child(div().w_full().min_w(0).text_size(14).text_color(t.muted).child(active.summary)),
               )
               .when(active.kind === "rig", (s) =>
                 s.child(
                   h_flex()
+                    .w_full()
+                    .flex_wrap()
                     .gap(8)
                     .items_center()
                     .child(div().text_size(13).text_color(t.dim).child("Runtime:"))
@@ -517,6 +527,8 @@ export default class OpenRigExplorer extends View {
               )
               .child(
                 v_flex()
+                  .w_full()
+                  .min_w(0)
                   .p(14)
                   .gap(3)
                   .rounded(8)
@@ -525,7 +537,7 @@ export default class OpenRigExplorer extends View {
                   .border_color(t.border)
                   .children(
                     (rawContent ? String(rawContent).split("\n").slice(0, 120) : ["Loading spec source…"]).map((line) =>
-                      div().text_size(13).text_color(t.muted).child(line || " "),
+                      div().w_full().min_w(0).text_size(13).text_color(t.muted).child(line || " "),
                     ),
                   ),
               ),
@@ -705,7 +717,8 @@ export default class OpenRigExplorer extends View {
       .bg(t.canvas)
       .child(
         v_flex()
-          .w(210)
+          .w(180)
+          .flex_none()
           .h_full()
           .p(12)
           .gap(4)
@@ -737,6 +750,7 @@ export default class OpenRigExplorer extends View {
         v_flex()
           .id("openrig-explorer-body")
           .flex_1()
+          .min_w(0)
           .h_full()
           .overflow_y_scrollbar()
           .p(18)

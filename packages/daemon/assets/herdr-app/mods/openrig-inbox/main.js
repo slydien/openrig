@@ -111,6 +111,8 @@ export default class OpenRigInbox extends View {
         .child(div().text_size(16).font_semibold().text_color(t.foreground).child("All clear"))
         .child(
           div()
+            .w_full()
+            .min_w(0)
             .text_size(14)
             .text_color(t.muted)
             .child(snap.connected ? "No permissions, questions, or escalations need you right now." : "Daemon offline."),
