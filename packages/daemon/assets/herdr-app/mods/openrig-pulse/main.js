@@ -50,8 +50,8 @@ export default class OpenRigPulse extends View {
       .bg(t.surface)
       .border(1)
       .border_color(t.border)
-      .child(div().text_size(12).font_medium().text_color(t.muted).child(label))
-      .child(div().text_size(22).font_semibold().text_color(accent).child(String(value)));
+      .child(div().text_size(12).font_semibold().text_color(t.muted).child(label))
+      .child(div().text_size(24).font_bold().text_color(accent).child(String(value)));
   }
 
   renderLane(id, icon, title, color, cards, t) {
@@ -73,7 +73,7 @@ export default class OpenRigPulse extends View {
               .gap(8)
               .items_center()
               .child(div().text_size(14).text_color(color).child(icon))
-              .child(div().text_size(13).font_semibold().text_color(t.foreground).child(title)),
+              .child(div().text_size(13).font_bold().text_color(t.foreground).child(title)),
           )
           .child(div().px(7).py(2).rounded(5).bg(t.background).text_size(12).text_color(t.dim).child(String(cards.length))),
       )
@@ -118,7 +118,7 @@ export default class OpenRigPulse extends View {
             .flex_1()
             .overflow_hidden()
             .gap(3)
-            .child(div().text_size(14).font_medium().text_color(t.foreground).truncate().child(title))
+            .child(div().text_size(14).font_semibold().text_color(t.foreground).truncate().child(title))
             .when(Boolean(sub), (el) =>
               el.child(div().text_size(12).text_color(t.muted).truncate().child(sub)),
             ),
@@ -141,7 +141,7 @@ export default class OpenRigPulse extends View {
           .child(
             v_flex()
               .gap(4)
-              .child(div().text_size(20).font_semibold().text_color(t.foreground).child("Mission Pulse"))
+              .child(div().text_size(20).font_bold().text_color(t.foreground).child("Mission Pulse"))
               .child(
                 div()
                   .text_size(13)

@@ -34,7 +34,7 @@ export default class OpenRigDrawerTabs extends View {
         .text_color(active === id ? t.foreground : t.muted)
         .hover((s) => s.bg(active === id ? t.selected : t.hover).text_color(t.foreground))
         .on_click(() => run("layout.select", { stack: stackId, child: id }))
-        .child(div().text_size(13).font_medium().child(label))
+        .child(div().text_size(13).font_semibold().child(label))
         .when(badge > 0, (el) =>
           el.child(
             div()

@@ -235,7 +235,7 @@ export default class OpenRigFleet extends View {
               .child(
                 div()
                   .text_size(14)
-                  .font_semibold()
+                  .font_bold()
                   .text_color(t.foreground)
                   .truncate()
                   .child(rail ? rig.name.slice(0, 2).toUpperCase() : rig.name),
@@ -310,7 +310,7 @@ export default class OpenRigFleet extends View {
                         .child(
                           div()
                             .text_size(14)
-                            .font_medium()
+                            .font_semibold()
                             .text_color(seat.alive ? t.foreground : t.dim)
                             .truncate()
                             .child(seat.logicalId),
@@ -364,7 +364,7 @@ export default class OpenRigFleet extends View {
           .justify_between()
           .border_b(1)
           .border_color(t.border)
-          .child(div().text_size(12).font_semibold().text_color(t.muted).child(rail ? "RIGS" : "FLEET"))
+          .child(div().text_size(12).font_bold().text_color(t.muted).child(rail ? "RIGS" : "FLEET"))
           .when(!rail, (el) =>
             el.child(div().text_size(12).text_color(t.dim).child(`${rigs.length} ${rigs.length === 1 ? "rig" : "rigs"}`)),
           ),
@@ -394,8 +394,8 @@ export default class OpenRigFleet extends View {
                   .mb(4)
                   .px(10)
                   .text_size(11)
-                  .font_semibold()
-                  .text_color(t.dim)
+                  .font_bold()
+                  .text_color(t.muted)
                   .child("HERDR SPACES"),
               )
               .children(

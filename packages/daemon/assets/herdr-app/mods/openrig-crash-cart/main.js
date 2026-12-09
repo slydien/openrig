@@ -81,7 +81,7 @@ export default class OpenRigCrashCart extends View {
         h_flex()
           .items_center()
           .justify_between()
-          .child(div().text_size(18).font_semibold().text_color(t.foreground).child("OpenRig Crash Cart"))
+          .child(div().text_size(18).font_bold().text_color(t.foreground).child("OpenRig Crash Cart"))
           .when(Boolean(overlayId), (el) =>
             el.child(
               div()

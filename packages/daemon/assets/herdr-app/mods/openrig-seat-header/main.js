@@ -62,7 +62,7 @@ export default class OpenRigSeatHeader extends View {
             ),
           )
           .child(div().w(9).h(9).rounded(5).bg(statusColor))
-          .child(div().text_size(14).font_semibold().text_color(t.foreground).truncate().child(p.title || seatName || "Seat"))
+          .child(div().text_size(14).font_bold().text_color(t.foreground).truncate().child(p.title || seatName || "Seat"))
           .child(
             div()
               .px(7)

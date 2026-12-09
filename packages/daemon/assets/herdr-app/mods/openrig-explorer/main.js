@@ -211,7 +211,7 @@ export default class OpenRigExplorer extends View {
     }
     return v_flex()
       .gap(14)
-      .child(div().text_size(18).font_semibold().text_color(t.foreground).child("Fleet Topology"))
+      .child(div().text_size(18).font_bold().text_color(t.foreground).child("Fleet Topology"))
       .children(
         rigs.map((rig) =>
           v_flex()
@@ -230,7 +230,7 @@ export default class OpenRigExplorer extends View {
                   h_flex()
                     .gap(10)
                     .items_center()
-                    .child(div().text_size(16).font_semibold().text_color(t.foreground).child(rig.name))
+                    .child(div().text_size(16).font_bold().text_color(t.foreground).child(rig.name))
                     .child(div().px(8).py(2).rounded(6).bg(t.raised).text_size(12).font_medium().text_color(t.done).child(rig.status)),
                 )
                 .child(div().text_size(13).text_color(t.dim).child(`${(rig.seats || []).length} seats`)),
@@ -444,7 +444,7 @@ export default class OpenRigExplorer extends View {
                       .flex_1()
                       .min_w(0)
                       .gap(3)
-                      .child(div().w_full().text_size(18).font_semibold().text_color(t.foreground).truncate().child(active.name || active.id))
+                      .child(div().w_full().text_size(18).font_bold().text_color(t.foreground).truncate().child(active.name || active.id))
                       .child(div().w_full().text_size(12).text_color(t.dim).truncate().child(`${active.kind || "spec"} · v${active.version || "1.0"} · ${active.relativePath || active.sourcePath || ""}`)),
                   )
                   .when(active.kind === "rig", (b) =>
@@ -559,7 +559,7 @@ export default class OpenRigExplorer extends View {
     }
     return v_flex()
       .gap(10)
-      .child(div().text_size(18).font_semibold().text_color(t.foreground).child("Projects"))
+      .child(div().text_size(18).font_bold().text_color(t.foreground).child("Projects"))
       .children(
         this.projects.map((p, i) =>
           v_flex()
@@ -591,7 +591,7 @@ export default class OpenRigExplorer extends View {
     }
     return v_flex()
       .gap(8)
-      .child(div().text_size(18).font_semibold().text_color(t.foreground).child("Activity Feed"))
+      .child(div().text_size(18).font_bold().text_color(t.foreground).child("Activity Feed"))
       .children(
         items.slice(0, 40).map((item, i) =>
           v_flex()
@@ -630,7 +630,7 @@ export default class OpenRigExplorer extends View {
 
     return v_flex()
       .gap(14)
-      .child(div().text_size(18).font_semibold().text_color(t.foreground).child("System & Providers"))
+      .child(div().text_size(18).font_bold().text_color(t.foreground).child("System & Providers"))
       .child(
         v_flex()
           .p(16)
@@ -639,7 +639,7 @@ export default class OpenRigExplorer extends View {
           .bg(t.surface)
           .border(1)
           .border_color(t.border)
-          .child(div().text_size(15).font_semibold().text_color(t.foreground).child("Daemon & Terminal Backend"))
+          .child(div().text_size(15).font_bold().text_color(t.foreground).child("Daemon & Terminal Backend"))
           .child(kv("Host", conn.machine || "local"))
           .child(kv("Endpoint", conn.baseUrl || "http://127.0.0.1:7433"))
           .child(kv("Version", this.healthData?.semver || snap.version || "—"))
@@ -681,7 +681,7 @@ export default class OpenRigExplorer extends View {
           .bg(t.surface)
           .border(1)
           .border_color(t.border)
-          .child(div().text_size(15).font_semibold().text_color(t.foreground).child(`Provider Bindings (${bindings.length})`))
+          .child(div().text_size(15).font_bold().text_color(t.foreground).child(`Provider Bindings (${bindings.length})`))
           .when(bindings.length === 0, (el) =>
             el.child(div().text_size(13).text_color(t.dim).child("No active provider bindings reported.")),
           )
@@ -725,7 +725,7 @@ export default class OpenRigExplorer extends View {
           .bg(t.chrome)
           .border_r(1)
           .border_color(t.border)
-          .child(div().px(10).py(6).text_size(11).font_semibold().text_color(t.dim).child("EXPLORER"))
+          .child(div().px(10).py(6).text_size(11).font_bold().text_color(t.muted).child("EXPLORER"))
           .children(
             SECTIONS.map((s) =>
               h_flex()

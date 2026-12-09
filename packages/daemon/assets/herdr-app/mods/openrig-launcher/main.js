@@ -124,7 +124,7 @@ export default class OpenRigLauncher extends View {
         h_flex()
           .items_center()
           .justify_between()
-          .child(div().text_size(18).font_semibold().text_color(t.foreground).child("Launch OpenRig"))
+          .child(div().text_size(18).font_bold().text_color(t.foreground).child("Launch OpenRig"))
           .when(Boolean(overlayId), (el) =>
             el.child(
               div()

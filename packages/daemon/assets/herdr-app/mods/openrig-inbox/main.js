@@ -108,7 +108,7 @@ export default class OpenRigInbox extends View {
         .bg(t.surface)
         .p(20)
         .gap(8)
-        .child(div().text_size(16).font_semibold().text_color(t.foreground).child("All clear"))
+        .child(div().text_size(16).font_bold().text_color(t.foreground).child("All clear"))
         .child(
           div()
             .w_full()

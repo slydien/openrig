@@ -187,7 +187,7 @@ export default class OpenRigInspector extends View {
       .child(
         v_flex()
           .gap(3)
-          .child(div().text_size(17).font_semibold().text_color(t.foreground).child(seat.logicalId))
+          .child(div().text_size(17).font_bold().text_color(t.foreground).child(seat.logicalId))
           .child(div().text_size(13).text_color(t.muted).child(seat.sessionName)),
       )
       .child(
@@ -241,7 +241,7 @@ export default class OpenRigInspector extends View {
       .child(
         v_flex()
           .gap(8)
-          .child(div().text_size(12).font_semibold().text_color(t.muted).child("SWITCH RUNTIME"))
+          .child(div().text_size(12).font_bold().text_color(t.muted).child("SWITCH RUNTIME"))
           .child(
             h_flex()
               .flex_wrap()
@@ -279,7 +279,7 @@ export default class OpenRigInspector extends View {
             .bg(t.background)
             .border(1)
             .border_color(t.border)
-            .child(div().text_size(11).font_semibold().text_color(t.dim).child("TERMINAL TAIL"))
+            .child(div().text_size(11).font_bold().text_color(t.muted).child("TERMINAL TAIL"))
             .children(tailLines.map((line) => div().text_size(12).text_color(t.muted).truncate().child(line))),
         ),
       );

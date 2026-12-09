@@ -225,7 +225,7 @@ export default class OpenRigTopbar extends View {
         .items_center()
         .rounded(7)
         .text_size(14)
-        .font_medium()
+        .font_semibold()
         .bg(active ? t.selected : t.chrome)
         .text_color(active ? t.foreground : t.muted)
         .hover((s) => s.bg(active ? t.selected : t.hover).text_color(t.foreground))
@@ -262,7 +262,7 @@ export default class OpenRigTopbar extends View {
                 else run("layout.select", { stack: "openrig-stage", child: "openrig-pulse" });
               })
               .child(div().w(9).h(9).rounded(5).bg(connected ? t.done : t.blocked))
-              .child(div().text_size(14).font_semibold().text_color(t.foreground).child("OpenRig")),
+              .child(div().text_size(14).font_bold().text_color(t.foreground).child("OpenRig")),
           )
           .child(
             h_flex()
@@ -375,7 +375,7 @@ export default class OpenRigTopbar extends View {
               .items_center()
               .rounded(7)
               .text_size(13)
-              .font_semibold()
+              .font_bold()
               .bg(t.solid)
               .text_color(t.solid_foreground)
               .hover((s) => s.bg(t.accent))

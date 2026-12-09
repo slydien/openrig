@@ -312,7 +312,7 @@ export default class OpenRigUsage extends View {
           .justify_between()
           .border_b(1)
           .border_color(t.border)
-          .child(div().text_size(11).font_semibold().text_color(t.muted).child("HARNESS USAGE"))
+          .child(div().text_size(11).font_bold().text_color(t.muted).child("HARNESS USAGE"))
           .child(
             div()
               .id("usage-refresh")
@@ -366,7 +366,7 @@ export default class OpenRigUsage extends View {
                         .gap(7)
                         .items_center()
                         .child(this.renderIcon(r.key, t))
-                        .child(div().text_size(13).font_semibold().text_color(t.foreground).child(meta.label)),
+                        .child(div().text_size(14).font_bold().text_color(t.foreground).child(meta.label)),
                     )
                     .child(
                       div()
@@ -387,7 +387,7 @@ export default class OpenRigUsage extends View {
                         .id(`agy-grp-${gi}`)
                         .gap(4)
                         .when(this.agyGroups.length > 1, (hdr) =>
-                          hdr.child(div().text_size(10).font_semibold().text_color(t.dim).child(g.name.toUpperCase())),
+                          hdr.child(div().text_size(10).font_bold().text_color(t.muted).child(g.name.toUpperCase())),
                         )
                         .when(Boolean(g.buckets["5h"]), (b) =>
                           b.child(this.renderBar("5h", g.buckets["5h"].usedPercent, formatReset(g.buckets["5h"].resetsAt), t)),
