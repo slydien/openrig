@@ -18,6 +18,7 @@ import {
   setShared,
   setWindowTitle,
   shared,
+  terminals,
   theme,
   window,
 } from "herdr";
@@ -194,6 +195,23 @@ export default class OpenRigTopbar extends View {
     const liveSeats = (snap.seats || []).filter((s) => s.alive).length;
     const machine = this.selectedMachine();
     const stageActive = findNode(layout(), "openrig-stage")?.active || "openrig-pulse";
+    const dockedHeader = findNode(layout(), "openrig-seat-stage-header");
+    const dockedBody = findNode(layout(), "openrig-seat-stage-body");
+    const dockedTerm = dockedBody?.content?.terminal || null;
+    const dockedTitle = dockedHeader?.content?.props?.title || null;
+
+    // Never leave a dead terminal referenced in the docked main stage.
+    if (!checking() && dockedTerm) {
+      const liveSet = new Set((terminals() || []).filter((tm) => tm?.state === "live").map((tm) => tm.address));
+      if (liveSet.size > 0 && !liveSet.has(dockedTerm)) {
+        const cloned = JSON.parse(JSON.stringify(layout()));
+        const hdr = findNode(cloned, "openrig-seat-stage-header");
+        const body = findNode(cloned, "openrig-seat-stage-body");
+        if (hdr) hdr.content = { mod: "openrig-seat-header", props: { docked: true } };
+        if (body) body.content = { mod: "openrig-pulse" };
+        run("layout.set", { layout: cloned });
+      }
+    }
 
     const pill = (id, label, active, onClick) =>
       div()
@@ -256,6 +274,14 @@ export default class OpenRigTopbar extends View {
           .child(
             pill("stage-pulse", "Pulse", stageActive === "openrig-pulse", () =>
               run("layout.select", { stack: "openrig-stage", child: "openrig-pulse" }),
+            ),
+          )
+          .when(Boolean(dockedTerm), (el) =>
+            el.child(
+              pill("stage-seat", dockedTitle || "Seat", stageActive === "openrig-seat-view", () => {
+                run("layout.select", { stack: "openrig-stage", child: "openrig-seat-view" });
+                run("pane.focus", { terminal: dockedTerm });
+              }),
             ),
           )
           .child(

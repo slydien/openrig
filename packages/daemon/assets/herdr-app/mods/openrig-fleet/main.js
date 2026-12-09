@@ -7,6 +7,7 @@ import {
   agents,
   checking,
   focused,
+  layout,
   layoutOptions,
   nextCommand,
   openOverlay,
@@ -46,6 +47,42 @@ function statusColor(status, t) {
   }
 }
 
+function findNode(node, id) {
+  if (!node || typeof node !== "object") return null;
+  if (node.id === id) return node;
+  for (const child of node.children || []) {
+    const hit = findNode(child, id);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function openSeatInStage(seat) {
+  if (!seat?.herdrAddress) return;
+  const tree = layout();
+  const cloned = tree ? JSON.parse(JSON.stringify(tree)) : null;
+  const hdr = cloned ? findNode(cloned, "openrig-seat-stage-header") : null;
+  const body = cloned ? findNode(cloned, "openrig-seat-stage-body") : null;
+  if (hdr && body) {
+    hdr.content = {
+      mod: "openrig-seat-header",
+      props: {
+        docked: true,
+        seat: seat.sessionName,
+        title: `${seat.logicalId} · ${seat.rigName}`,
+        runtime: seat.runtime,
+        terminal: seat.herdrAddress,
+      },
+    };
+    body.content = { terminal: seat.herdrAddress };
+    run("layout.set", { layout: cloned });
+    run("layout.select", { stack: "openrig-stage", child: "openrig-seat-view" });
+    run("pane.focus", { terminal: seat.herdrAddress });
+    return;
+  }
+  popOutSeat(seat);
+}
+
 function popOutSeat(seat) {
   if (!seat?.herdrAddress) return;
   openOverlay({
@@ -78,6 +115,7 @@ function popOutSeat(seat) {
       ],
     },
   });
+  run("pane.focus", { terminal: seat.herdrAddress });
 }
 
 export default class OpenRigFleet extends View {
@@ -96,10 +134,10 @@ export default class OpenRigFleet extends View {
     });
   }
 
-  selectSeat(seat, openWindow) {
+  selectSeat(seat, openInStage) {
     setShared("openrig.selectedSeat", seat.sessionName);
-    if (openWindow && seat.herdrAddress) {
-      popOutSeat(seat);
+    if (openInStage && seat.herdrAddress) {
+      openSeatInStage(seat);
     } else if (seat.herdrAddress) {
       run("pane.focus", { terminal: seat.herdrAddress });
     } else {

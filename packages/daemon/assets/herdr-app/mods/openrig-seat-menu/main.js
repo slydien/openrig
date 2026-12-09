@@ -54,7 +54,7 @@ export default class OpenRigSeatMenu extends View {
         el
           .child(item("sm-focus", "Focus terminal", () => run("pane.focus", { terminal: seat.herdrAddress })))
           .child(
-            item("sm-popout", "Pop out window", () =>
+            item("sm-popout", "Pop out window", () => {
               openOverlay({
                 kind: "window",
                 key: `openrig-seat-${seat.sessionName}`,
@@ -84,8 +84,9 @@ export default class OpenRigSeatMenu extends View {
                     },
                   ],
                 },
-              }),
-            ),
+              });
+              run("pane.focus", { terminal: seat.herdrAddress });
+            }),
           )
           .child(item("sm-int", "Interrupt (Ctrl+C)", () => run("terminal.send_key", { keys: "ctrl-c", terminal: seat.herdrAddress }))),
       )

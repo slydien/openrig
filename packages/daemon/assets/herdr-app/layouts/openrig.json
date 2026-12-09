@@ -91,6 +91,23 @@
               "content": { "mod": "openrig-pulse" }
             },
             {
+              "id": "openrig-seat-view",
+              "type": "column",
+              "children": [
+                {
+                  "id": "openrig-seat-stage-header",
+                  "type": "block",
+                  "size": { "px": 34 },
+                  "content": { "mod": "openrig-seat-header", "props": { "docked": true } }
+                },
+                {
+                  "id": "openrig-seat-stage-body",
+                  "type": "block",
+                  "content": { "mod": "openrig-pulse" }
+                }
+              ]
+            },
+            {
               "id": "openrig-tabs",
               "type": "block",
               "background": "chrome",

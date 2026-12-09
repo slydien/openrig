@@ -90,6 +90,7 @@ export default class OpenRigInspector extends View {
         ],
       },
     });
+    run("pane.focus", { terminal: seat.herdrAddress });
   }
 
   render() {

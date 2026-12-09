@@ -3,7 +3,7 @@
 // Closing a pop-out window ONLY closes the overlay — it NEVER kills the seat!
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { closeOverlay, props, run, setShared, shared, theme } from "herdr";
+import { closeOverlay, openOverlay, props, run, setShared, shared, theme } from "herdr";
 
 export default class OpenRigSeatHeader extends View {
   render() {
@@ -12,6 +12,7 @@ export default class OpenRigSeatHeader extends View {
     const seatName = p.seat || "";
     const terminal = p.terminal || null;
     const overlayId = p.overlay || null;
+    const docked = Boolean(p.docked);
     const snap = shared("openrig.state") || {};
     const liveSeat = (snap.seats || []).find((s) => s.sessionName === seatName) || null;
     const status = liveSeat?.status || "idle";
@@ -48,6 +49,13 @@ export default class OpenRigSeatHeader extends View {
           .items_center()
           .flex_1()
           .overflow_hidden()
+          .when(docked, (el) =>
+            el.child(
+              btn("sh-back", "← Pulse", () =>
+                run("layout.select", { stack: "openrig-stage", child: "openrig-pulse" }),
+              ),
+            ),
+          )
           .child(div().w(8).h(8).rounded(4).bg(statusColor))
           .child(div().text_size(12).font_semibold().text_color(t.foreground).truncate().child(p.title || seatName || "Seat"))
           .child(div().text_size(11).text_color(t.dim).truncate().child(p.runtime || liveSeat?.runtime || "")),
@@ -57,8 +65,45 @@ export default class OpenRigSeatHeader extends View {
           .gap(4)
           .items_center()
           .when(Boolean(terminal), (el) =>
+            el
+              .child(btn("sh-focus", "Focus", () => run("pane.focus", { terminal })))
+              .child(btn("sh-int", "Int", () => run("terminal.send_key", { keys: "ctrl-c", terminal }))),
+          )
+          .when(docked && Boolean(terminal), (el) =>
             el.child(
-              btn("sh-int", "Int", () => run("terminal.send_key", { keys: "ctrl-c", terminal })),
+              btn("sh-popout", "Pop out", () => {
+                openOverlay({
+                  kind: "window",
+                  key: `openrig-seat-${seatName}`,
+                  width: 820,
+                  height: 540,
+                  layout: {
+                    type: "column",
+                    children: [
+                      {
+                        id: `hdr-${seatName}`,
+                        type: "block",
+                        size: { px: 32 },
+                        content: {
+                          mod: "openrig-seat-header",
+                          props: {
+                            seat: seatName,
+                            title: p.title || seatName,
+                            runtime: p.runtime || liveSeat?.runtime || "",
+                            terminal,
+                          },
+                        },
+                      },
+                      {
+                        id: `term-${seatName}`,
+                        type: "block",
+                        content: { terminal },
+                      },
+                    ],
+                  },
+                });
+                run("pane.focus", { terminal });
+              }),
             ),
           )
           .child(

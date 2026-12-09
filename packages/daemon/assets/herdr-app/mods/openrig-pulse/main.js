@@ -3,10 +3,41 @@
 //   ▲ NEEDS YOU | ◌ PARKED WITH BATON | ⧗ BLOCKED | ● NOW | ✓ JUST FINISHED | ○ UP NEXT
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { openOverlay, run, setShared, shared, theme } from "herdr";
+import { layout, openOverlay, run, setShared, shared, theme } from "herdr";
+
+function findNode(node, id) {
+  if (!node || typeof node !== "object") return null;
+  if (node.id === id) return node;
+  for (const child of node.children || []) {
+    const hit = findNode(child, id);
+    if (hit) return hit;
+  }
+  return null;
+}
 
 function openSeatWindow(seat) {
   if (!seat?.herdrAddress) return;
+  const tree = layout();
+  const cloned = tree ? JSON.parse(JSON.stringify(tree)) : null;
+  const hdr = cloned ? findNode(cloned, "openrig-seat-stage-header") : null;
+  const body = cloned ? findNode(cloned, "openrig-seat-stage-body") : null;
+  if (hdr && body) {
+    hdr.content = {
+      mod: "openrig-seat-header",
+      props: {
+        docked: true,
+        seat: seat.sessionName,
+        title: `${seat.logicalId} · ${seat.rigName}`,
+        runtime: seat.runtime,
+        terminal: seat.herdrAddress,
+      },
+    };
+    body.content = { terminal: seat.herdrAddress };
+    run("layout.set", { layout: cloned });
+    run("layout.select", { stack: "openrig-stage", child: "openrig-seat-view" });
+    run("pane.focus", { terminal: seat.herdrAddress });
+    return;
+  }
   openOverlay({
     kind: "window",
     key: `openrig-seat-${seat.sessionName}`,
@@ -37,6 +68,7 @@ function openSeatWindow(seat) {
       ],
     },
   });
+  run("pane.focus", { terminal: seat.herdrAddress });
 }
 
 export default class OpenRigPulse extends View {
