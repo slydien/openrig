@@ -176,6 +176,7 @@ import {
 } from "./domain/watchdog-policy-engine.js";
 import { WatchdogScheduler } from "./domain/watchdog-scheduler.js";
 import { SeatReaperService } from "./domain/seat-reaper-service.js";
+import { WorktreeCleanupService } from "./domain/worktree-cleanup-service.js";
 import { deriveResumeToken } from "./domain/resume-token-capture.js";
 import { KeepAliveSupervisor } from "./domain/keep-alive-supervisor.js";
 import {
@@ -3157,6 +3158,8 @@ export async function createDaemon(opts?: DaemonOptions): Promise<DaemonResult> 
         ompTuiStateStore: { readSessionFile: session => ompTuiAdapter.readLiveSessionFile(session) },
       }),
     });
+    // Removes the worktrees teams worked in once their work has landed (worktree-cleanup-service.ts).
+    deps.worktreeCleanup = new WorktreeCleanupService({ db, statePath: nodePath.join(OPENRIG_HOME, "state", "worktree-cleanup.json") });
     // The outbound network connector: a pass per active `rig network` binding. With none, it makes no network call.
     {
       const { NetworkConnectorService } = await import("./domain/network/network-connector.js");

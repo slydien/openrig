@@ -51,16 +51,21 @@ export type AntigravityTerminalOps = Pick<
 
 export interface AntigravityFsOps {
   exists(p: string): boolean;
+  isDirectory?(p: string): boolean;
   readFile(p: string): string;
   writeFile(p: string, content: string, mode?: number): void;
   mkdirp(p: string): void;
   copyFile(src: string, dst: string): void;
+  copyDir?(src: string, dst: string): void;
   readdir?(p: string): string[];
 }
 
 export function defaultAntigravityFsOps(): AntigravityFsOps {
   return {
     exists: (p) => fs.existsSync(p),
+    isDirectory: (p) => {
+      try { return fs.statSync(p).isDirectory(); } catch { return false; }
+    },
     readFile: (p) => fs.readFileSync(p, "utf8"),
     writeFile: (p, content, mode) => {
       fs.mkdirSync(nodePath.dirname(p), { recursive: true });
@@ -70,6 +75,10 @@ export function defaultAntigravityFsOps(): AntigravityFsOps {
     copyFile: (src, dst) => {
       fs.mkdirSync(nodePath.dirname(dst), { recursive: true });
       fs.copyFileSync(src, dst);
+    },
+    copyDir: (src, dst) => {
+      fs.mkdirSync(dst, { recursive: true });
+      fs.cpSync(src, dst, { recursive: true });
     },
     readdir: (p) => (fs.existsSync(p) ? fs.readdirSync(p) : []),
   };
@@ -131,10 +140,10 @@ export class AntigravityRuntimeAdapter implements RuntimeAdapter {
     this.nodeExecutable = deps.nodeExecutable ?? durableNodeExecutable();
     this.activityRelayPath = deps.activityRelayPath ?? DEFAULT_ACTIVITY_RELAY();
     this.teamPermissionsPath = deps.teamPermissionsPath ?? DEFAULT_TEAM_PERMISSIONS();
-    this.sandboxAvailable = deps.sandboxAvailable ?? (() => true);
+    this.sandboxAvailable = deps.sandboxAvailable ?? (() => false);
     this.sleep = deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     this.now = deps.now ?? (() => new Date());
-    this.launchWaitAttempts = deps.launchWaitAttempts ?? 16;
+    this.launchWaitAttempts = deps.launchWaitAttempts ?? 40;
     this.launchWaitIntervalMs = deps.launchWaitIntervalMs ?? 500;
   }
 
@@ -220,26 +229,19 @@ export class AntigravityRuntimeAdapter implements RuntimeAdapter {
       );
     }
 
-    // Register plugin in workspace `.agents/plugins.json` non-destructively so Antigravity discovers it.
-    const pluginsJsonPath = nodePath.join(binding.cwd, ".agents", "plugins.json");
-    let config: Record<string, unknown> = {};
-    if (this.fsOps.exists(pluginsJsonPath)) {
-      try {
-        const parsed = JSON.parse(this.fsOps.readFile(pluginsJsonPath)) as unknown;
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-          config = parsed as Record<string, unknown>;
-        }
-      } catch { /* preserve empty if unreadable */ }
-    }
-    const existingList = Array.isArray(config.plugins) ? (config.plugins as unknown[]) : [];
-    const alreadyRegistered = existingList.some((entry) =>
-      typeof entry === "string"
-        ? entry === seatPaths.pluginDir
-        : entry && typeof entry === "object" && (entry as { path?: unknown }).path === seatPaths.pluginDir,
-    );
-    if (!alreadyRegistered) {
-      config.plugins = [...existingList, seatPaths.pluginDir];
-      this.fsOps.writeFile(pluginsJsonPath, `${JSON.stringify(config, null, 2)}\n`);
+    // Antigravity rejects workspace `.agents/plugins.json` paths that escape the workspace root
+    // (`customization.go: path ... escapes workspace root`), so materialize the seat plugin inside
+    // `<cwd>/.agents/plugins/<pluginName>/` where Antigravity auto-discovers it natively.
+    const workspacePluginDir = nodePath.join(binding.cwd, ".agents", "plugins", pluginName);
+    if (this.fsOps.copyDir) {
+      this.fsOps.copyDir(seatPaths.pluginDir, workspacePluginDir);
+    } else {
+      this.fsOps.mkdirp(workspacePluginDir);
+      this.fsOps.copyFile(seatPaths.pluginManifestPath, nodePath.join(workspacePluginDir, "plugin.json"));
+      this.fsOps.copyFile(seatPaths.hooksPath, nodePath.join(workspacePluginDir, "hooks.json"));
+      if (this.fsOps.exists(seatPaths.mcpConfigPath)) {
+        this.fsOps.copyFile(seatPaths.mcpConfigPath, nodePath.join(workspacePluginDir, "mcp_config.json"));
+      }
     }
   }
 
@@ -254,34 +256,38 @@ export class AntigravityRuntimeAdapter implements RuntimeAdapter {
     const mcpServers: Record<string, unknown> = {};
 
     for (const entry of plan.entries) {
+      const srcPath = entry.absolutePath || entry.sourcePath;
       try {
         if (entry.category === "guidance") {
-          if (isPerSeatRoleGuidance(entry.effectiveId, entry.sourcePath)) {
+          if (isPerSeatRoleGuidance(entry.effectiveId, srcPath)) {
             skipped.push(entry.effectiveId);
             const warn = perSeatRoleSkipWarning(entry.effectiveId, agentsMd);
             if (warn) warnings.push(warn);
             continue;
           }
-          if (!this.fsOps.exists(entry.sourcePath)) {
-            failed.push({ effectiveId: entry.effectiveId, error: `Source file not found: ${entry.sourcePath}` });
+          if (!this.fsOps.exists(srcPath)) {
+            failed.push({ effectiveId: entry.effectiveId, error: `Source file not found: ${srcPath}` });
             continue;
           }
-          const content = this.fsOps.readFile(entry.sourcePath);
+          const content = this.fsOps.readFile(srcPath);
           const ok = mergeManagedBlock(this.fsOps, agentsMd, entry.effectiveId, content, { warnings });
           if (ok) projected.push(entry.effectiveId);
           else skipped.push(entry.effectiveId);
         } else if (entry.category === "skill") {
           const skillDir = nodePath.join(seatPaths.skillsDir, entry.effectiveId);
-          const dst = nodePath.join(skillDir, "SKILL.md");
-          if (!this.fsOps.exists(entry.sourcePath)) {
-            failed.push({ effectiveId: entry.effectiveId, error: `Skill source not found: ${entry.sourcePath}` });
+          if (!this.fsOps.exists(srcPath)) {
+            failed.push({ effectiveId: entry.effectiveId, error: `Skill source not found: ${srcPath}` });
             continue;
           }
-          this.fsOps.copyFile(entry.sourcePath, dst);
+          if (this.fsOps.isDirectory?.(srcPath) && this.fsOps.copyDir) {
+            this.fsOps.copyDir(srcPath, skillDir);
+          } else {
+            this.fsOps.copyFile(srcPath, nodePath.join(skillDir, "SKILL.md"));
+          }
           projected.push(entry.effectiveId);
-        } else if (entry.category === "runtime_resource" && entry.sourcePath.endsWith("mcp.json")) {
-          if (this.fsOps.exists(entry.sourcePath)) {
-            const parsed = JSON.parse(this.fsOps.readFile(entry.sourcePath)) as Record<string, unknown>;
+        } else if (entry.category === "runtime_resource" && srcPath.endsWith("mcp.json")) {
+          if (this.fsOps.exists(srcPath)) {
+            const parsed = JSON.parse(this.fsOps.readFile(srcPath)) as Record<string, unknown>;
             const servers = (parsed.mcpServers ?? parsed) as Record<string, unknown>;
             Object.assign(mcpServers, servers);
             projected.push(entry.effectiveId);
@@ -480,6 +486,11 @@ export class AntigravityRuntimeAdapter implements RuntimeAdapter {
       });
 
       if (probe.status === "failed") {
+        // Wrapper scripts (e.g. with-github-token) briefly report bash before exec'ing agy; wait through startup.
+        if (probe.code === "returned_to_shell" && attempt < Math.min(8, this.launchWaitAttempts - 1)) {
+          await this.sleep(this.launchWaitIntervalMs);
+          continue;
+        }
         return {
           ok: false,
           error: probe.detail,

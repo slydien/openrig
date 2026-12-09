@@ -197,8 +197,13 @@ describe("Antigravity CLI runtime support", () => {
   it("projects guidance to AGENTS.md and materializes a per-seat Antigravity plugin", async () => {
     const guidanceFile = path.join(tmpDir, "culture.md");
     const skillFile = path.join(tmpDir, "SKILL.md");
+    const dirSkillRoot = path.join(tmpDir, "shared");
+    const dirSkill = path.join(dirSkillRoot, "skills", "agent-browser");
+    fs.mkdirSync(path.join(dirSkill, "scripts"), { recursive: true });
     fs.writeFileSync(guidanceFile, "Always write tests.");
     fs.writeFileSync(skillFile, "# SKILL\nUse rig queue.");
+    fs.writeFileSync(path.join(dirSkill, "SKILL.md"), "# Browser Skill");
+    fs.writeFileSync(path.join(dirSkill, "scripts", "helper.sh"), "#!/bin/sh\necho ok\n");
 
     const tmuxStub: AntigravityTerminalOps = {
       hasSession: async () => true,
@@ -216,25 +221,33 @@ describe("Antigravity CLI runtime support", () => {
         entries: [
           { effectiveId: "culture", category: "guidance", sourcePath: guidanceFile, targetPath: "AGENTS.md", merge: true },
           { effectiveId: "queue-handoff", category: "skill", sourcePath: skillFile, targetPath: "skills/queue-handoff/SKILL.md", merge: false },
+          { effectiveId: "agent-browser", category: "skill", sourcePath: dirSkillRoot, absolutePath: dirSkill, targetPath: "skills/agent-browser", merge: false },
         ],
       } as unknown as Parameters<AntigravityRuntimeAdapter["project"]>[0],
       binding,
     );
 
     expect(res.failed).toEqual([]);
-    expect(res.projected).toEqual(["culture", "queue-handoff"]);
+    expect(res.projected).toEqual(["culture", "queue-handoff", "agent-browser"]);
     expect(fs.readFileSync(path.join(cwdDir, "AGENTS.md"), "utf8")).toContain("Always write tests.");
 
     const seatPaths = antigravitySeatPaths(stateRoot, binding.tmuxSession);
     expect(fs.existsSync(seatPaths.pluginManifestPath)).toBe(true);
     expect(fs.existsSync(seatPaths.hooksPath)).toBe(true);
     expect(fs.existsSync(path.join(seatPaths.skillsDir, "queue-handoff", "SKILL.md"))).toBe(true);
+    expect(fs.existsSync(path.join(seatPaths.skillsDir, "agent-browser", "SKILL.md"))).toBe(true);
+    expect(fs.existsSync(path.join(seatPaths.skillsDir, "agent-browser", "scripts", "helper.sh"))).toBe(true);
 
-    const pluginsJson = JSON.parse(fs.readFileSync(path.join(cwdDir, ".agents", "plugins.json"), "utf8"));
-    expect(pluginsJson.plugins).toContain(seatPaths.pluginDir);
+    const wsPluginDir = path.join(cwdDir, ".agents", "plugins", `openrig-seat-${binding.tmuxSession.replace(/[^a-zA-Z0-9_-]/g, "-")}`);
+    expect(fs.existsSync(path.join(wsPluginDir, "plugin.json"))).toBe(true);
+    expect(fs.existsSync(path.join(wsPluginDir, "hooks.json"))).toBe(true);
+    expect(fs.existsSync(path.join(wsPluginDir, "skills", "agent-browser", "SKILL.md"))).toBe(true);
 
     const hooks = JSON.parse(fs.readFileSync(seatPaths.hooksPath, "utf8"));
     expect(hooks["openrig-activity"]).toBeDefined();
+    expect(hooks["openrig-activity"].SessionStart[0]).toMatchObject({ type: "command" });
+    expect(hooks["openrig-activity"].Stop[0]).toMatchObject({ type: "command" });
+    expect(hooks["openrig-activity"].PreToolUse[0]).toMatchObject({ matcher: "*" });
     expect(hooks["openrig-permissions"]).toBeDefined();
     expect(buildAntigravityHooksJson({ nodeExecutable: "node", activityRelayPath: "/x.cjs" })["openrig-activity"]).toBeDefined();
   });
@@ -288,7 +301,7 @@ describe("Antigravity CLI runtime support", () => {
     }
     expect(sentCommand).toContain("--mode");
     expect(sentCommand).toContain("auto");
-    expect(sentCommand).toContain("--sandbox");
+    expect(sentCommand).not.toContain("--sandbox");
 
     const ready = await adapter.checkReady(binding, { resumeToken: "ec33ebf9-0cba-4100-8142-c61503f6c587" });
     expect(ready.ready).toBe(true);

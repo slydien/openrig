@@ -292,6 +292,7 @@ export interface AppDeps {
   watchdogPolicyEngine?: WatchdogPolicyEngine;
   watchdogScheduler?: WatchdogScheduler;
   seatReaper?: import("./domain/seat-reaper-service.js").SeatReaperService;
+  worktreeCleanup?: import("./domain/worktree-cleanup-service.js").WorktreeCleanupService;
   /** #2940: relaunches a keep_alive seat that falls while the daemon runs. Started after the listener binds; stopped first. */
   keepAliveSupervisor?: import("./domain/keep-alive-supervisor.js").KeepAliveSupervisor;
   /** The outbound network connector (`rig network`); started after the listener binds. */

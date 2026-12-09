@@ -510,6 +510,7 @@ export async function startServer(port?: number, options: { asEntry?: boolean } 
         // tick (matches contextMonitor pattern).
         deps.watchdogScheduler?.start();
         deps.seatReaper?.start();
+        deps.worktreeCleanup?.start();
         // #2940: keep_alive seats are watched from here on; boot-time recovery stays with the kernel boot in createDaemon.
         deps.keepAliveSupervisor?.start();
         deps.networkConnector?.start();
@@ -598,6 +599,7 @@ export async function startServer(port?: number, options: { asEntry?: boolean } 
       ["saved-settings-health", () => deps.savedSettingsHealth?.stopPolling()],
       ["watchdog", () => deps.watchdogScheduler?.stop()],
       ["seat-reaper", async () => { deps.seatReaper?.stop(); await deps.seatReaper?.drain(); }],
+      ["worktree-cleanup", async () => { deps.worktreeCleanup?.stop(); await deps.worktreeCleanup?.drain(); }],
       ["terminal-reachability", () => deps.terminalReachability?.stop()],
       ["network-connector", () => Promise.all([deps.networkConnector?.stop(), deps.fleetInventory?.stop()])],
       // The machine side of a link to its home (rig host dial-home): its dial loop and live channel end with the daemon.

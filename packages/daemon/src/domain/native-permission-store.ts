@@ -294,7 +294,7 @@ export class NativePermissionStore {
       const effectivePosture = nodePosture ?? builtinLaunchPosture(memberPolicy);
 
       if (effectivePosture === "auto") {
-        if (runtime !== "claude-code") {
+        if (runtime !== "claude-code" && runtime !== "antigravity") {
           return {
             effectiveMode: omp ? "always-ask" : "floor",
             source: "member_spec",
@@ -343,7 +343,7 @@ export class NativePermissionStore {
       const posture = effectiveRigPosture ?? "floor";
 
       if (posture === "auto") {
-        if (runtime !== "claude-code") {
+        if (runtime !== "claude-code" && runtime !== "antigravity") {
           return {
             effectiveMode: omp ? "always-ask" : "floor",
             source: "rig_spec",
@@ -386,7 +386,7 @@ export class NativePermissionStore {
   apply(binding: NodeBinding, runtime: string): NodeBinding {
     const override = this.launchOverride(binding.nodeId, runtime);
     const effectivePosture = override.launchPosture ?? binding.launchPosture;
-    const permissionMode = override.permissionMode ?? (effectivePosture === "auto" && runtime === "claude-code" ? "auto" : undefined);
+    const permissionMode = override.permissionMode ?? (effectivePosture === "auto" && (runtime === "claude-code" || runtime === "antigravity") ? "auto" : undefined);
     return {
       ...binding,
       ...override,
