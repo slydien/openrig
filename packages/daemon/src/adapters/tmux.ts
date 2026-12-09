@@ -2485,7 +2485,7 @@ export class TmuxAdapter {
    * seats from colliding.
    */
   async sendText(target: string, text: string, beforeInput?: () => void, options?: {
-    bracketed?: boolean; beforePaste?: (pane: string) => Promise<void>; noAutomaticResubmit?: boolean;
+    bracketed?: boolean; force?: boolean; beforePaste?: (pane: string) => Promise<void>; noAutomaticResubmit?: boolean;
   }): Promise<TmuxResult> {
     return this.guardedInput(target, (pane, beforeWrite) => {
       const guard = this.deliveryGuard;

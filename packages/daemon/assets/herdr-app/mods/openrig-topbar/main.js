@@ -24,6 +24,7 @@ import {
   window,
 } from "herdr";
 import { discoverConnection, fetchMissionSnapshot } from "./bridge.js";
+import { ensureRigSpace, findRigSpace } from "./rig-space.js";
 
 function findNode(node, id) {
   if (!node || typeof node !== "object") return null;
@@ -45,6 +46,8 @@ export default class OpenRigTopbar extends View {
     this.lastTitle = null;
     this.lastRefreshToken = 0;
     this.lastFocusKey = null;
+    this.lastOpenSpaceNonce = 0;
+    this.openingSpaces = new Set();
 
     if (checking()) return;
 
@@ -99,6 +102,7 @@ export default class OpenRigTopbar extends View {
         setShared("openrig.conn", conn);
         setShared("openrig.state", snap);
         this.syncSignals(snap);
+        if (snap.connected) this.maybeAutoOpenRigSpaces(snap, conn, cx);
       } catch (err) {
         setShared("openrig.state", {
           connected: false,
@@ -164,6 +168,53 @@ export default class OpenRigTopbar extends View {
     }
   }
 
+  requestRigSpace(rig, conn, opts, cx) {
+    if (!rig || this.openingSpaces.has(rig.id)) return;
+    this.openingSpaces.add(rig.id);
+    cx.spawn(async (cx) => {
+      try {
+        await ensureRigSpace(rig, conn, opts);
+      } finally {
+        this.openingSpaces.delete(rig.id);
+        cx.notify();
+      }
+    });
+  }
+
+  maybeAutoOpenRigSpaces(snap, conn, cx) {
+    const opts = layoutOptions();
+    const hideLegacyTui = opts.hide_legacy_tui_seat !== false;
+    const rawAuto = shared("openrig.autoOpenedSpaces");
+    const autoOpened = Array.isArray(rawAuto) ? [...rawAuto] : [];
+    const pending = shared("openrig.pendingAutoSpace") || null;
+    const pendingFresh = Boolean(pending && Date.now() - Number(pending.at || 0) < 60_000);
+    let autoChanged = false;
+
+    for (const rig of snap.rigs || []) {
+      if (!rig || this.openingSpaces.has(rig.id)) continue;
+      const visible = (rig.seats || []).filter(
+        (s) => !(hideLegacyTui && s.logicalId === "operator.human" && s.runtime === "terminal"),
+      );
+      if (visible.length === 0 || !visible.every((s) => s.alive && s.herdrAddress)) continue;
+
+      const isPending = pendingFresh && (!pending.rigName || pending.rigName === rig.name);
+      const isNewProjectRig = rig.name !== "kernel" && !autoOpened.includes(rig.id);
+      if (!isPending && !isNewProjectRig) continue;
+
+      if (!autoOpened.includes(rig.id)) {
+        autoOpened.push(rig.id);
+        autoChanged = true;
+      }
+      if (isPending) setShared("openrig.pendingAutoSpace", null);
+
+      const existing = findRigSpace(rig.name, conn?.machine || null);
+      if (existing && !isPending) continue;
+      this.requestRigSpace(rig, conn, { focus: isPending, hideLegacyTui, interactive: false }, cx);
+    }
+
+    if (autoChanged) setShared("openrig.autoOpenedSpaces", autoOpened);
+  }
+
   cycleMachine(cx) {
     this.userChoseMachine = true;
     const available = [null, ...(machines() || []).filter((m) => m && m.name && m.layout !== "unavailable").map((m) => m.name)];
@@ -185,6 +236,30 @@ export default class OpenRigTopbar extends View {
       if (refreshToken > this.lastRefreshToken) {
         this.lastRefreshToken = refreshToken;
         this.poll(cx);
+      }
+      const openReq = shared("openrig.openRigSpace");
+      const reqNonce = Number(openReq?.nonce || 0);
+      if (openReq && reqNonce > this.lastOpenSpaceNonce) {
+        this.lastOpenSpaceNonce = reqNonce;
+        const curSnap = shared("openrig.state") || {};
+        const curConn = shared("openrig.conn") || {};
+        const curOpts = layoutOptions();
+        const targetRig = (curSnap.rigs || []).find(
+          (r) => (openReq.rigId && r.id === openReq.rigId) || (openReq.rigName && r.name === openReq.rigName),
+        );
+        if (targetRig) {
+          this.requestRigSpace(
+            targetRig,
+            curConn,
+            {
+              focus: openReq.focus !== false,
+              hideLegacyTui: curOpts.hide_legacy_tui_seat !== false,
+              seatLogicalId: openReq.seatLogicalId || null,
+              interactive: true,
+            },
+            cx,
+          );
+        }
       }
     }
 

@@ -104,7 +104,9 @@ export default class OpenRigLauncher extends View {
         if (!res.ok) {
           this.error = res.error || "Launch failed";
         } else {
-          notify({ title: "Rig launched", body: rigName || specObj?.name || this.selectedSpec, level: "success" });
+          const launchedName = res.json?.rigName || res.json?.rig?.name || rigName || specObj?.name || "";
+          notify({ title: "Rig launched", body: launchedName || this.selectedSpec, level: "success" });
+          setShared("openrig.pendingAutoSpace", { rigName: launchedName || null, at: Date.now() });
           setShared("openrig.refresh", Date.now());
           if (overlayId) closeOverlay(overlayId);
         }

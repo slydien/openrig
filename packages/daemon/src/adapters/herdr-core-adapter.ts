@@ -398,8 +398,10 @@ export class HerdrCoreAdapter extends TmuxAdapter implements SeatTerminalBackend
     text: string,
     beforeInput?: () => void,
     options?: {
+      bracketed?: boolean;
       bracketedPaste?: boolean;
       force?: boolean;
+      noAutomaticResubmit?: boolean;
       beforePaste?: (pane: string) => Promise<void>;
     },
   ): Promise<TmuxResult> {
@@ -410,10 +412,17 @@ export class HerdrCoreAdapter extends TmuxAdapter implements SeatTerminalBackend
     try {
       if (options?.beforePaste) await options.beforePaste(addr);
       beforeInput?.();
+      // Unbracketed single-key prompt interaction (e.g. Claude Code / Antigravity permission menus "1"/"2"/"3" or "y"/"n"):
+      // use `terminal.keys` so the raw keypress reaches the prompt even when the terminal reports OSC 7501 `blocked`,
+      // without bracketed paste or a stray Enter after an already-consumed menu selection.
+      if (options?.bracketed === false && /^[A-Za-z0-9]$/.test(text)) {
+        await this.rpc.call("terminal.keys", { terminal: addr, keys: [text] });
+        return { ok: true };
+      }
       await this.rpc.call<HerdrCoreSendResult>("terminal.send", {
         terminal: addr,
         text,
-        ...(options?.force ? { force: true } : {}),
+        ...(options?.force || options?.bracketed === false ? { force: true } : {}),
       });
       // `terminal.send` submits Enter atomically; suppress an immediate legacy follow-up `sendKeys(["Enter"])`.
       this.recentAutoSubmitted.set(addr, Date.now());

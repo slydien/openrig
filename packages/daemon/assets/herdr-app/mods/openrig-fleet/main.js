@@ -208,12 +208,23 @@ export default class OpenRigFleet extends View {
     if (orderedAddrs.length > 0 && !checking()) setAgentOrder(orderedAddrs);
 
     const liveAgentMap = new Map((agents() || []).map((a) => [a.address, a]));
+    const connMachine = (shared("openrig.conn") || {}).machine || null;
+    const allSpaces = spaces() || [];
 
     const rigRows = [];
     for (const rig of rigs) {
       const isCollapsed = this.collapsed.has(rig.id);
       const rigSeats = (rig.seats || []).filter((s) => !(hideLegacyTui && s.logicalId === "operator.human" && s.runtime === "terminal"));
       const blockedCount = rigSeats.filter((s) => (liveAgentMap.get(s.herdrAddress)?.status || s.status) === "blocked").length;
+      const rigSpace = allSpaces.find((sp) => sp && sp.name === rig.name && (sp.machine || null) === connMachine) || null;
+      const openRigSpace = () => {
+        if (rigSpace) {
+          run("space.select", { id: rigSpace.id });
+          run("layout.select", { stack: "openrig-stage", child: "openrig-tabs" });
+        } else {
+          setShared("openrig.openRigSpace", { rigId: rig.id, rigName: rig.name, focus: true, nonce: Date.now() });
+        }
+      };
 
       rigRows.push(
         h_flex()
@@ -223,17 +234,35 @@ export default class OpenRigFleet extends View {
           .items_center()
           .justify_between()
           .rounded(7)
+          .bg(rigSpace?.active ? t.raised : t.chrome)
           .hover((s) => s.bg(t.hover))
-          .on_click((_e, cx) => {
-            if (this.collapsed.has(rig.id)) this.collapsed.delete(rig.id);
-            else this.collapsed.add(rig.id);
-            cx.notify();
-          })
+          .on_click(() => openRigSpace())
           .child(
             h_flex()
-              .gap(8)
+              .gap(6)
               .items_center()
-              .child(div().text_size(12).text_color(t.dim).child(isCollapsed ? "▸" : "▾"))
+              .flex_1()
+              .overflow_hidden()
+              .child(
+                div()
+                  .id(`rig-toggle-${rig.id}`)
+                  .w(18)
+                  .h(24)
+                  .flex()
+                  .items_center()
+                  .justify_center()
+                  .rounded(4)
+                  .text_size(12)
+                  .text_color(t.dim)
+                  .hover((s) => s.bg(t.background).text_color(t.foreground))
+                  .on_click((e, cx) => {
+                    e.stop_propagation?.();
+                    if (this.collapsed.has(rig.id)) this.collapsed.delete(rig.id);
+                    else this.collapsed.add(rig.id);
+                    cx.notify();
+                  })
+                  .child(isCollapsed ? "▸" : "▾"),
+              )
               .child(
                 div()
                   .text_size(14)
@@ -251,7 +280,23 @@ export default class OpenRigFleet extends View {
                 .when(blockedCount > 0, (b) =>
                   b.child(div().px(6).py(1).rounded(5).bg(t.blocked).text_color(t.solid_foreground || t.foreground).text_size(11).font_semibold().child(String(blockedCount))),
                 )
-                .child(div().px(6).py(1).rounded(5).bg(t.background).text_size(11).text_color(t.dim).child(String(rigSeats.length))),
+                .child(
+                  div()
+                    .id(`rig-space-${rig.id}`)
+                    .px(6)
+                    .py(2)
+                    .rounded(5)
+                    .bg(rigSpace ? t.selected : t.background)
+                    .text_size(11)
+                    .font_medium()
+                    .text_color(rigSpace ? t.foreground : t.muted)
+                    .hover((s) => s.bg(t.accent).text_color(t.solid_foreground || t.foreground))
+                    .on_click((e) => {
+                      e.stop_propagation?.();
+                      openRigSpace();
+                    })
+                    .child(rigSpace ? `⊞ ${rigSeats.length}` : `+ Space`),
+                ),
             ),
           ),
       );

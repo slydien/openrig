@@ -2,7 +2,7 @@
 // operator questions, and escalations.
 import { View, div } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
-import { checking, exec, nextCommand, notify, run, setShared, shared, theme } from "herdr";
+import { checking, exec, nextCommand, notify, panes, run, setShared, shared, spaces, theme } from "herdr";
 
 async function daemonPost(path, body) {
   const conn = shared("openrig.conn") || { baseUrl: "http://127.0.0.1:7433", token: null, machine: null };
@@ -11,15 +11,27 @@ async function daemonPost(path, body) {
   if (conn.token) headers["Authorization"] = `Bearer ${conn.token}`;
   const raw = JSON.stringify(body ?? {});
   if (conn.machine) {
-    const args = ["-fsS", "--max-time", "6", "-X", "POST", "--data-raw", raw];
+    const args = ["-sS", "--max-time", "12", "-X", "POST", "-w", "\n%{http_code}", "--data-raw", raw];
     for (const [k, v] of Object.entries(headers)) args.push("-H", `${k}: ${v}`);
     args.push(url);
-    const r = await exec("curl", args, { on: conn.machine, timeout: 7500 });
-    return { ok: r.code === 0, error: r.code === 0 ? null : (r.stderr || r.stdout || `exit ${r.code}`).trim() };
+    const r = await exec("curl", args, { on: conn.machine, timeout: 15000 });
+    if (r.code !== 0) {
+      return { ok: false, error: (r.stderr || r.stdout || `curl exit ${r.code}`).trim() };
+    }
+    const idx = r.stdout.lastIndexOf("\n");
+    const status = idx >= 0 ? Number(r.stdout.slice(idx + 1).trim()) : 200;
+    const payload = idx >= 0 ? r.stdout.slice(0, idx) : r.stdout;
+    let json = null;
+    try { json = payload ? JSON.parse(payload) : null; } catch { /* non-json */ }
+    if (status >= 200 && status < 300) return { ok: true, error: null };
+    return { ok: false, error: String(json?.error || json?.message || payload || `HTTP ${status}`).trim() };
   }
   const resp = await fetch(url, { method: "POST", headers, body: raw });
+  const text = await resp.text();
   if (resp.ok) return { ok: true, error: null };
-  return { ok: false, error: (await resp.text()) || `HTTP ${resp.status}` };
+  let json = null;
+  try { json = text ? JSON.parse(text) : null; } catch { /* non-json */ }
+  return { ok: false, error: String(json?.error || json?.message || text || `HTTP ${resp.status}`).trim() };
 }
 
 export default class OpenRigInbox extends View {
@@ -280,7 +292,32 @@ export default class OpenRigInbox extends View {
                       .bg(t.raised)
                       .text_color(t.foreground)
                       .text_size(13)
-                      .on_click(() => run("pane.focus", { terminal: seatObj.herdrAddress }))
+                      .on_click((e) => {
+                        e.stop_propagation?.();
+                        const connMachine = (shared("openrig.conn") || {}).machine || null;
+                        const sp = (spaces() || []).find(
+                          (s) => s && s.name === seatObj.rigName && (s.machine || null) === connMachine,
+                        );
+                        if (sp) {
+                          run("space.select", { id: sp.id });
+                          run("layout.select", { stack: "openrig-stage", child: "openrig-tabs" });
+                          const tabIds = new Set((sp.tabs || []).map((tb) => tb.id));
+                          const paneHit = (panes() || []).find(
+                            (p) => p && tabIds.has(p.tab) && (p.name === seatObj.logicalId || p.title === seatObj.logicalId),
+                          );
+                          if (paneHit?.pane) run("pane.focus", { pane: paneHit.pane });
+                        } else if (seatObj.rigId || seatObj.rigName) {
+                          setShared("openrig.openRigSpace", {
+                            rigId: seatObj.rigId,
+                            rigName: seatObj.rigName,
+                            seatLogicalId: seatObj.logicalId,
+                            focus: true,
+                            nonce: Date.now(),
+                          });
+                        } else {
+                          run("pane.focus", { terminal: seatObj.herdrAddress });
+                        }
+                      })
                       .child("Jump"),
                   ),
                 ),

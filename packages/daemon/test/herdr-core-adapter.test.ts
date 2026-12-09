@@ -85,7 +85,11 @@ class FakeHerdrCoreRpc implements HerdrCoreRpcTransport {
 
     if (method === "terminal.send") {
       const addr = String(params.terminal);
-      if (!this.terminals.has(addr)) throw new HerdrCoreRpcError("not_found", `Unknown terminal ${addr}`);
+      const term = this.terminals.get(addr);
+      if (!term) throw new HerdrCoreRpcError("not_found", `Unknown terminal ${addr}`);
+      if (term.status?.state === "blocked" && !params.force) {
+        throw new HerdrCoreRpcError("blocked", `Terminal ${addr} is blocked; pass force to type anyway`);
+      }
       this.sends.push({ terminal: addr, text: String(params.text), force: params.force as boolean | undefined });
       return { started: true, status: "working", turn: 2 } as T;
     }
@@ -247,6 +251,36 @@ describe("HerdrCoreAdapter & SeatTerminalBackend", () => {
     expect(rebinds).toEqual([{ seat: "dev-build@starter", from: "t1", to: "t2" }]);
     expect(rpc.terminals.has("t1")).toBe(false);
     expect(rpc.terminals.get("t2")?.labels["openrig.generation"]).toBe("gen-2");
+  });
+
+  it("routes unbracketed single-key prompt answers via terminal.keys and passes force on blocked terminals", async () => {
+    const rpc = new FakeHerdrCoreRpc();
+    const adapter = new HerdrCoreAdapter({ rpc, daemonInstance: "inst-1" });
+    await adapter.createSession("dev-build@starter", "/workspace/app");
+    const term = rpc.terminals.get("t1")!;
+    term.status = { state: "blocked", app: "claude-code" };
+
+    // Normal sendText without force fails while blocked
+    const refused = await adapter.sendText("dev-build@starter", "hello");
+    expect(refused.ok).toBe(false);
+    expect(refused.code).toBe("blocked");
+
+    // Unbracketed single-key answer (e.g. "1" for permission prompt) uses terminal.keys and does NOT suppress follow-up Enter
+    const keyAnswer = await adapter.sendText("dev-build@starter", "1", undefined, { bracketed: false, force: true });
+    expect(keyAnswer.ok).toBe(true);
+    expect(rpc.keys).toEqual([{ terminal: "t1", keys: ["1"] }]);
+    expect(rpc.sends).toHaveLength(0);
+    expect((await adapter.sendKeys("dev-build@starter", ["Enter"])).ok).toBe(true);
+    expect(rpc.keys).toEqual([
+      { terminal: "t1", keys: ["1"] },
+      { terminal: "t1", keys: ["enter"] },
+    ]);
+
+    // Multi-character forced/unbracketed send uses terminal.send with force: true
+    const forced = await adapter.sendText("dev-build@starter", "yes please", undefined, { bracketed: false, force: true });
+    expect(forced.ok).toBe(true);
+    expect(rpc.sends).toEqual([{ terminal: "t1", text: "yes please", force: true }]);
+    await adapter.close();
   });
 
   it("drives a real isolated herdr-core daemon over its Unix socket (create -> send -> read -> kill)", async () => {
