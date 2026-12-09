@@ -24,6 +24,7 @@ export const OPENRIG_MC_MODS = [
   "openrig-topbar",
   "openrig-fleet",
   "openrig-pulse",
+  "openrig-explorer",
   "openrig-drawer-tabs",
   "openrig-inbox",
   "openrig-queue",

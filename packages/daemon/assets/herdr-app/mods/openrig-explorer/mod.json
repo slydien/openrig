@@ -1,0 +1,12 @@
+{
+  "place": "none",
+  "palette": [
+    {
+      "title": "OpenRig: Explorer (Topology / Specs / Projects / Feed / System)",
+      "group": "OpenRig",
+      "command": "layout.select",
+      "args": { "stack": "openrig-stage", "child": "openrig-explorer" },
+      "words": "explorer topology specs projects feed system tui"
+    }
+  ]
+}

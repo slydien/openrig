@@ -3,9 +3,16 @@
 // Closing a pop-out window ONLY closes the overlay — it NEVER kills the seat!
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { closeOverlay, openOverlay, props, run, setShared, shared, theme } from "herdr";
+import { checking, closeOverlay, openOverlay, props, run, setShared, shared, theme } from "herdr";
 
 export default class OpenRigSeatHeader extends View {
+  init(p) {
+    if (!checking() && p?.terminal) {
+      // Once the newly mounted seat block renders, hand keyboard focus straight to it.
+      run("pane.focus", { terminal: p.terminal });
+    }
+  }
+
   render() {
     const t = theme();
     const p = props() || {};

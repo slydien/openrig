@@ -38,6 +38,12 @@
       "description": "Show ad-hoc Herdr spaces below OpenRig rigs in the fleet sidebar.",
       "default": true
     },
+    "hide_legacy_tui_seat": {
+      "kind": "switch",
+      "label": "Hide legacy TUI seat",
+      "description": "Hide operator.human (legacy Ink TUI terminal) since Explorer replaces it natively.",
+      "default": true
+    },
     "sound_on_escalation": {
       "kind": "switch",
       "label": "Alert sound on escalation",
@@ -89,6 +95,11 @@
               "id": "openrig-pulse",
               "type": "block",
               "content": { "mod": "openrig-pulse" }
+            },
+            {
+              "id": "openrig-explorer",
+              "type": "block",
+              "content": { "mod": "openrig-explorer" }
             },
             {
               "id": "openrig-seat-view",

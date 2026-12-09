@@ -3,7 +3,7 @@
 //   ▲ NEEDS YOU | ◌ PARKED WITH BATON | ⧗ BLOCKED | ● NOW | ✓ JUST FINISHED | ○ UP NEXT
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { layout, openOverlay, run, setShared, shared, theme } from "herdr";
+import { layout, layoutOptions, openOverlay, run, setShared, shared, theme } from "herdr";
 
 function findNode(node, id) {
   if (!node || typeof node !== "object") return null;
@@ -102,8 +102,10 @@ export default class OpenRigPulse extends View {
 
   render() {
     const t = theme();
+    const opts = layoutOptions();
+    const hideLegacyTui = opts.hide_legacy_tui_seat !== false;
     const snap = shared("openrig.state") || {};
-    const seats = snap.seats || [];
+    const seats = (snap.seats || []).filter((s) => !(hideLegacyTui && s.logicalId === "operator.human" && s.runtime === "terminal"));
     const seatByName = new Map(seats.map((s) => [s.sessionName, s]));
     const needsYou = snap.needsYou || [];
     const parked = snap.parked || [];

@@ -193,9 +193,10 @@ export default class OpenRigFleet extends View {
     const liveAgentMap = new Map((agents() || []).map((a) => [a.address, a]));
 
     const rigRows = [];
+    const hideLegacyTui = opts.hide_legacy_tui_seat !== false;
     for (const rig of rigs) {
       const isCollapsed = this.collapsed.has(rig.id);
-      const rigSeats = rig.seats || [];
+      const rigSeats = (rig.seats || []).filter((s) => !(hideLegacyTui && s.logicalId === "operator.human" && s.runtime === "terminal"));
       const blockedCount = rigSeats.filter((s) => (liveAgentMap.get(s.herdrAddress)?.status || s.status) === "blocked").length;
 
       rigRows.push(

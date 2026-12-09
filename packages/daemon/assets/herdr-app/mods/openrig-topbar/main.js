@@ -276,6 +276,11 @@ export default class OpenRigTopbar extends View {
               run("layout.select", { stack: "openrig-stage", child: "openrig-pulse" }),
             ),
           )
+          .child(
+            pill("stage-explorer", "Explorer", stageActive === "openrig-explorer", () =>
+              run("layout.select", { stack: "openrig-stage", child: "openrig-explorer" }),
+            ),
+          )
           .when(Boolean(dockedTerm), (el) =>
             el.child(
               pill("stage-seat", dockedTitle || "Seat", stageActive === "openrig-seat-view", () => {
