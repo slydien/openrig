@@ -116,16 +116,19 @@ export function classifyPaneRuntimeMatch(
   // by the time readiness succeeds, but any check can still see a shell: before the launch, or after the agent exits.
   // Terminal seats deliberately run a shell and are not included.
   const expectsAgent = expectedRuntime === "claude-code" || expectedRuntime === "codex"
+    || expectedRuntime === "antigravity"
     || expectedRuntime === "pi" || expectedRuntime === "omp" || expectedRuntime === "omp-tui";
 
   // Positive same-runtime signal.
   if (expectedRuntime === "claude-code" && cmd.includes("claude")) return "match";
+  if (expectedRuntime === "antigravity" && (cmd === "agy" || cmd.includes("antigravity"))) return "match";
   if (expectedRuntime === "omp-tui" && cmd === "omp") return "match";
   if (expectedRuntime === "codex" && cmd.includes("codex")) return "match";
 
   // Cross-runtime contradiction (a DIFFERENT agent occupies the pane).
-  if (expectedRuntime === "claude-code" && cmd.includes("codex")) return "mismatch";
-  if (expectedRuntime === "codex" && cmd.includes("claude")) return "mismatch";
+  if (expectedRuntime === "claude-code" && (cmd.includes("codex") || cmd === "agy")) return "mismatch";
+  if (expectedRuntime === "codex" && (cmd.includes("claude") || cmd === "agy")) return "mismatch";
+  if (expectedRuntime === "antigravity" && (cmd.includes("claude") || cmd.includes("codex"))) return "mismatch";
 
   // A bare shell where an agent runtime was expected — the agent process is
   // gone or an orphan/squat shell occupies the pane.

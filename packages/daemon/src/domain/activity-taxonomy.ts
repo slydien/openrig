@@ -112,7 +112,7 @@ export interface RungDeclaration {
  *  never inherits its predecessor's rung authority. */
 export interface AdapterRungInventory {
   adapterId: string;
-  runtime: "claude-code" | "codex" | "pi" | "omp" | "omp-tui" | "tmux-generic" | "community-harness" | "community-runner";
+  runtime: "claude-code" | "codex" | "antigravity" | "pi" | "omp" | "omp-tui" | "tmux-generic" | "community-harness" | "community-runner";
   rungs: RungDeclaration[];
   /** A plain community preset's recorded `activity_hooks`, sorted: the hook events its own script posts. Part of the
    *  inventory's identity, so a seat re-declares when its recorded declaration changes. */
@@ -263,6 +263,18 @@ export const OMP_ACTIVITY_RUNG_INVENTORY: AdapterRungInventory = {
   rungs: RUNNER_ACTIVITY_RUNGS,
 };
 
+/** Google Antigravity CLI (`agy`): full lifecycle hooks (SessionStart, PreInvocation, PostInvocation,
+ *  PreToolUse, PostToolUse, Stop with `fullyIdle`) plus needs-input chrome and positive-only sampling. */
+export const ANTIGRAVITY_ACTIVITY_RUNG_INVENTORY: AdapterRungInventory = {
+  adapterId: "antigravity-runtime-adapter",
+  runtime: "antigravity",
+  rungs: [
+    { rung: "lifecycle-hooks", lifecycleCoverage: "full", initialTrust: "authoritative", durableBoundaries: true },
+    { rung: "needs-input-chrome", lifecycleCoverage: "full", initialTrust: "authoritative" },
+    { rung: "window-sampling", lifecycleCoverage: "partial", initialTrust: "positive-only" },
+  ],
+};
+
 /** A community app whose preset declared `runner: true` at its launch: its runner posts turn boundaries as Pi's does,
  *  so those hooks decide. Only a session recorded as launched for a runner gets it; any other community seat keeps
  *  the sampling-only inventory above. */
@@ -301,6 +313,7 @@ export function runtimeRungInventory(runtime: string | null, communityHarness?: 
   activityHooks?: readonly string[] | null): AdapterRungInventory {
   if (runtime === "claude-code") return CLAUDE_ACTIVITY_RUNG_INVENTORY;
   if (runtime === "codex") return CODEX_ACTIVITY_RUNG_INVENTORY;
+  if (runtime === "antigravity") return ANTIGRAVITY_ACTIVITY_RUNG_INVENTORY;
   if (runtime === "pi") return PI_ACTIVITY_RUNG_INVENTORY;
   if (runtime === "omp") return OMP_ACTIVITY_RUNG_INVENTORY;
   if (runtime === "omp-tui") return { ...OMP_ACTIVITY_RUNG_INVENTORY, runtime, adapterId: "omp-tui-runtime-adapter" };

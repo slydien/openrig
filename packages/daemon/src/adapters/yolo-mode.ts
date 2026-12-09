@@ -93,6 +93,40 @@ export function piTrust(
   return yoloEnabled(env, resolvedPosture) ? "approve" : configured ?? "no-approve";
 }
 
+const VALID_ANTIGRAVITY_MODES = new Set(["accept-edits", "auto", "plan"]);
+
+/**
+ * Antigravity CLI (`agy`) launch posture arguments, uniform across fresh and resume launches:
+ * - explicit `permissionMode` (`accept-edits`, `auto`, `plan`) → `["--mode", mode, ...sandbox]`
+ * - `full_bypass` (or global `OPENRIG_YOLO=1` with no resolved posture) → `["--dangerously-skip-permissions"]`
+ * - `auto` → `["--mode", "auto", ...sandbox]`
+ * - `floor` (default) → `["--mode", "accept-edits", ...sandbox]`
+ */
+export function antigravityPostureArgs(
+  env: NodeJS.ProcessEnv = process.env,
+  resolvedPosture?: ResolvedLaunchPosture,
+  permissionMode?: string,
+  opts: { sandbox?: boolean } = {},
+): string[] {
+  const sandbox = opts.sandbox !== false;
+  if (permissionMode !== undefined) {
+    if (permissionMode === "full_bypass" || permissionMode === "bypass") {
+      return ["--dangerously-skip-permissions"];
+    }
+    if (!VALID_ANTIGRAVITY_MODES.has(permissionMode)) {
+      throw new Error(`Invalid Antigravity permission mode: ${permissionMode}`);
+    }
+    return ["--mode", permissionMode, ...(sandbox ? ["--sandbox"] : [])];
+  }
+  if (resolvedPosture === "auto") {
+    return ["--mode", "auto", ...(sandbox ? ["--sandbox"] : [])];
+  }
+  if (yoloEnabled(env, resolvedPosture)) {
+    return ["--dangerously-skip-permissions"];
+  }
+  return ["--mode", "accept-edits", ...(sandbox ? ["--sandbox"] : [])];
+}
+
 /**
  * OPR.0.5.3.1 — Claude classic-renderer launch env prefix.
  *

@@ -152,6 +152,13 @@ export class RuntimeVerifier {
     return result;
   }
 
+  /** Google Antigravity CLI (`agy`). */
+  async verifyAntigravity(): Promise<RuntimeVerification> {
+    const result = await this.verifyVersionOrHelp("agy", "antigravity");
+    this.persist(result);
+    return result;
+  }
+
   /**
    * Verify multiple runtimes. Returns results in input order.
    * @param runtimes - canonical runtime names: 'tmux', 'cmux', 'claude-code', 'codex', 'pi', 'omp'
@@ -164,6 +171,7 @@ export class RuntimeVerifier {
         case "cmux": results.push(await this.verifyCmux()); break;
         case "claude-code": results.push(await this.verifyClaude()); break;
         case "codex": results.push(await this.verifyCodex()); break;
+        case "antigravity": case "agy": results.push(await this.verifyAntigravity()); break;
         case "pi": results.push(await this.verifyPi()); break;
         case "omp": case "omp-tui": results.push(await this.verifyOmp(runtime)); break;
         default: {

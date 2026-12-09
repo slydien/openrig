@@ -148,7 +148,7 @@ export function askCommand(depsOverride?: StatusDeps): Command {
     .option("--seat <session-name>", "Scope the search to ONE seat's transcript across every generation that sat in it (cross-generation archaeology)")
     .option("--session <token>", "Search ONE specific session's JSONL by its session token (read-only)")
     .option("--wake <target>", "EXECUTES: explicitly native seats use their live run channel; typed seats or runtime IDs/titles use a one-shot Claude/Codex wake (runtime cost; explicit, never an implicit escalation from search)")
-    .option("--runtime <runtime>", "one-shot runtime for typed --wake targets or raw tokens: claude (default) or codex")
+    .option("--runtime <runtime>", "one-shot runtime for typed --wake targets or raw tokens: claude (default), codex, or antigravity (alias: agy)")
     .option("--wake-timeout <seconds>", "bounded wake timeout in seconds (default 180)")
     .addHelpText("after", `
 rig ask is one verb for information about the PAST, three ways to reach it:
@@ -251,8 +251,9 @@ Exit codes:
       }
 
       if (runtime === "claude-code") runtime = "claude";
-      if (runtime !== "claude" && runtime !== "codex") {
-        console.error(`Wake runtime '${runtime || "unknown"}' is not supported. Supported runtimes are claude and codex.`);
+      if (runtime === "agy") runtime = "antigravity";
+      if (runtime !== "claude" && runtime !== "codex" && runtime !== "antigravity") {
+        console.error(`Wake runtime '${runtime || "unknown"}' is not supported. Supported runtimes are claude, codex, and antigravity (alias: agy).`);
         process.exitCode = 1;
         return;
       }

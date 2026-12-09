@@ -929,8 +929,8 @@ export class SeatLifecycleService {
     if ("code" in resolved) return resolved;
     const seat = this.describe(resolved);
     const runtime = resolved.entry.runtime ?? "unknown";
-    if (runtime !== "claude-code" && runtime !== "codex" && runtime !== "pi" && runtime !== "omp" && runtime !== "omp-tui") {
-      return { ok: false, code: "effort_unsupported_runtime", message: `Seat "${this.settingTargetLabel(input)}" runs ${runtime}; reasoning effort applies to claude-code, codex, pi, omp and omp-tui seats only.` };
+    if (runtime !== "claude-code" && runtime !== "codex" && runtime !== "antigravity" && runtime !== "pi" && runtime !== "omp" && runtime !== "omp-tui") {
+      return { ok: false, code: "effort_unsupported_runtime", message: `Seat "${this.settingTargetLabel(input)}" runs ${runtime}; reasoning effort applies to claude-code, codex, antigravity, pi, omp and omp-tui seats only.` };
     }
 
     const from = this.readEffort(seat.nodeId);
@@ -1026,8 +1026,8 @@ export class SeatLifecycleService {
     if ("code" in resolved) return resolved;
     const seat = this.describe(resolved);
     const runtime = resolved.entry.runtime ?? "unknown";
-    if (runtime !== "claude-code" && runtime !== "codex" && runtime !== "pi" && runtime !== "omp" && runtime !== "omp-tui") {
-      return { ok: false, code: "effort_unsupported_runtime", message: `Seat "${seatRef}" runs ${runtime}; reasoning effort applies to claude-code, codex, pi, omp and omp-tui seats only.` };
+    if (runtime !== "claude-code" && runtime !== "codex" && runtime !== "antigravity" && runtime !== "pi" && runtime !== "omp" && runtime !== "omp-tui") {
+      return { ok: false, code: "effort_unsupported_runtime", message: `Seat "${seatRef}" runs ${runtime}; reasoning effort applies to claude-code, codex, antigravity, pi, omp and omp-tui seats only.` };
     }
     const saved = this.readEffort(seat.nodeId);
     if (!saved) {
@@ -1047,6 +1047,9 @@ export class SeatLifecycleService {
     } else if (runtime === "omp" || runtime === "omp-tui") {
       emitted = { state: "unknown", detail: "OMP effort is saved for the next managed continuation; launch argv has not been verified." };
       observed = { state: "not_verified", detail: runtime === "omp-tui" ? "Use /effort in OMP to inspect or change this live session's level." : "OMP RPC does not report the effort applied to the live turn." };
+    } else if (runtime === "antigravity") {
+      emitted = { state: "unknown", detail: "Antigravity effort is passed via --effort on the next managed continuation." };
+      observed = { state: "not_verified", detail: "Use /effort in Antigravity CLI to inspect or change this live session's level." };
     } else if (runtime === "pi") {
       ({ emitted, observed } = await this.piEffort(seat.nodeId, session.session_name, saved));
     } else {

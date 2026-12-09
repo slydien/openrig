@@ -314,6 +314,12 @@ export function buildNativeResumeDisplay(
       launchWrapper: codexDisplay?.launchWrapper !== undefined ? codexDisplay.launchWrapper : launchWrapper,
     });
   }
+  if (runtime === "antigravity") {
+    return {
+      command: `agy --conversation ${shellQuote(resumeToken)}`,
+      label: null,
+    };
+  }
   return null;
 }
 
@@ -638,10 +644,67 @@ export function assessNativeResumeProbe(
     };
   }
 
+  if (runtime === "antigravity") {
+    return assessAntigravityProbe(input);
+  }
+
   return {
     status: "inconclusive",
     code: "unsupported_runtime",
     detail: "No native resume probe is defined for this runtime.",
+  };
+}
+
+/** Probe Antigravity CLI (`agy`) screen & foreground command for honest launch/resume readiness. */
+export function assessAntigravityProbe(input: NativeResumeProbeInput): NativeResumeProbeResult {
+  const paneCommand = (input.paneCommand ?? "").trim().toLowerCase();
+  const paneContent = input.paneContent ?? "";
+
+  if (/conversation\s+not\s+found|no\s+conversation\s+found|unknown\s+conversation/i.test(paneContent)) {
+    return {
+      status: "failed",
+      code: "no_conversation_found",
+      detail: "Antigravity CLI reported that the requested conversation was not found.",
+    };
+  }
+  if (/sign\s+in|authenticate|login\s+required|not\s+authenticated|open\s+the\s+following\s+url\s+to\s+sign\s+in/i.test(paneContent)) {
+    return {
+      status: "attention_required",
+      code: "login_required",
+      detail: "Antigravity CLI is waiting for sign-in / authentication before becoming interactive.",
+    };
+  }
+  if (/trust\s+this\s+(?:workspace|folder|directory)/i.test(paneContent)) {
+    return {
+      status: "attention_required",
+      code: "trust_gate",
+      detail: "Antigravity CLI is waiting for workspace trust confirmation.",
+    };
+  }
+  if (SHELL_COMMANDS.has(paneCommand)) {
+    return {
+      status: "failed",
+      code: "returned_to_shell",
+      detail: "The Antigravity pane returned to a shell instead of staying inside agy.",
+    };
+  }
+
+  const isAgyProcess = paneCommand === "agy" || paneCommand.includes("antigravity");
+  const hasPromptChrome = /(?:^|\n)\s*[❯›>]\s*/.test(paneContent)
+    || /shift\+tab|\/help|accept-edits|auto\s+mode|plan\s+mode/i.test(paneContent);
+
+  if (isAgyProcess && hasPromptChrome) {
+    return {
+      status: "resumed",
+      code: "antigravity_interactive",
+      detail: "Antigravity CLI is running and displaying its interactive prompt.",
+    };
+  }
+
+  return {
+    status: "inconclusive",
+    code: "awaiting_runtime",
+    detail: "Antigravity CLI is still starting; interactive prompt has not been observed yet.",
   };
 }
 

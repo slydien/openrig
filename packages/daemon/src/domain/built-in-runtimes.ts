@@ -1,6 +1,22 @@
+/** Canonical runtime name for Google Antigravity CLI (`agy`). */
+export const ANTIGRAVITY_RUNTIME = "antigravity" as const;
+
+/** CLI/spec aliases mapped to their canonical built-in runtime name. */
+const RUNTIME_ALIASES: Readonly<Record<string, string>> = {
+  agy: ANTIGRAVITY_RUNTIME,
+};
+
+/** Normalize a runtime alias (e.g. `agy` → `antigravity`) while preserving unknown/community names. */
+export function normalizeRuntimeAlias(runtime: string): string {
+  const trimmed = runtime.trim();
+  return RUNTIME_ALIASES[trimmed.toLowerCase()] ?? trimmed;
+}
+
 /** The runtimes OpenRig ships. Any other runtime name names a community harness (`community-harness-presets.ts`), and a
  *  preset can't take one of these names. */
-export const BUILT_IN_RUNTIMES: ReadonlySet<string> = new Set(["claude-code", "codex", "pi", "omp", "omp-tui", "terminal", "stub"]);
+export const BUILT_IN_RUNTIMES: ReadonlySet<string> = new Set([
+  "claude-code", "codex", "antigravity", "pi", "omp", "omp-tui", "terminal", "stub",
+]);
 
 /** A runtime name that isn't built in names a community harness. */
 export function isCommunityHarnessRuntime(runtime: string | null | undefined): runtime is string {

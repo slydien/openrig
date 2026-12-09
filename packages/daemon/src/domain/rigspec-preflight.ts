@@ -18,6 +18,7 @@ import { codexRigReach, codexRigReachWarning, type CodexMemberPermissions } from
 const RUNTIME_COMMANDS: Record<string, string> = {
   "claude-code": "claude --version",
   "codex": "codex --version",
+  "antigravity": "agy --version",
   "pi": "pi --version",
   "omp": "omp --version",
   "omp-tui": "omp --version",

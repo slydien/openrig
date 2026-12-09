@@ -22,7 +22,7 @@ export interface WakeDeps {
 export interface WakeArgs {
   question: string;
   token: string;
-  runtime: "claude" | "codex";
+  runtime: "claude" | "codex" | "antigravity";
   timeoutMs?: number;
 }
 
@@ -52,10 +52,13 @@ const NO_PREAMBLE = "Answer directly and concisely, with no preamble. Question: 
  * process goes back to cold with no lingering process (pin 2/3, mini-PRD A).
  * codex uses `codex exec resume` (adapter-honest; session-file size lags the host).
  */
-export function buildWakeCommand(runtime: "claude" | "codex", token: string, question: string): { cmd: string; args: string[] } {
+export function buildWakeCommand(runtime: "claude" | "codex" | "antigravity", token: string, question: string): { cmd: string; args: string[] } {
   const prompt = `${NO_PREAMBLE}${question}`;
   if (runtime === "codex") {
     return { cmd: "codex", args: ["exec", "resume", token, prompt] };
+  }
+  if (runtime === "antigravity") {
+    return { cmd: "agy", args: ["-p", "--conversation", token, "--disable-slash-commands", prompt] };
   }
   return { cmd: "claude", args: ["-p", "--resume", token, prompt] };
 }

@@ -1575,7 +1575,7 @@ profiles:
     it("a seat on an unsupported runtime", async () => {
       db.prepare("UPDATE nodes SET runtime = 'unknown' WHERE id = ?").run(nodeId);
       expect(await service().setRuntime({ seatRef: SEAT, runtime: "claude-code", reason: "x", dryRun: true }))
-        .toMatchObject({ ok: false, code: "runtime_switch_unsupported", message: expect.stringMatching(/only Codex, Claude Code, Pi, OMP and community-harness seats can change runtime/) });
+        .toMatchObject({ ok: false, code: "runtime_switch_unsupported", message: expect.stringMatching(/only Codex, Claude Code, Antigravity, Pi, OMP and community-harness seats can change runtime/) });
     });
     it("a community harness target whose preset this daemon doesn't have", async () => {
       // The runtime name alone doesn't prove a preset is installed: an unknown name and an uninstalled harness both refuse.

@@ -121,6 +121,12 @@ export class SessionFingerprinter {
         return { runtimeHint: "omp-tui", confidence: "high", evidence };
       }
 
+      if (processNameIs(cmd, "agy") || processNameIs(cmd, "agy.exe") || cmd.includes("antigravity")) {
+        evidence.layerUsed = 1;
+        evidence.processSignal = { command: pane.activeCommand, matched: "antigravity" };
+        return { runtimeHint: "antigravity", confidence: "high", evidence };
+      }
+
       if (SHELL_NAMES.has(cmd)) {
         evidence.layerUsed = 1;
         evidence.processSignal = { command: pane.activeCommand, matched: "shell" };

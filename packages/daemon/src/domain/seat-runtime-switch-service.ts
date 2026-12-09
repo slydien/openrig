@@ -13,7 +13,7 @@ import type Database from "better-sqlite3";
 import type { RigRepository } from "./rig-repository.js";
 import type { SessionRegistry } from "./session-registry.js";
 import { seatRecordedCommunityHarness } from "./session-registry.js";
-import { communityHarnessOf, isCommunityHarnessRuntime } from "./built-in-runtimes.js";
+import { communityHarnessOf, isCommunityHarnessRuntime, normalizeRuntimeAlias } from "./built-in-runtimes.js";
 import { loadCommunityHarnessPreset } from "./community-harness-presets.js";
 import type { RuntimeHint } from "./discovery-types.js";
 import { communityHarnessAdapter } from "../adapters/community-harness-runtime-adapter.js";
@@ -223,11 +223,12 @@ export class SeatRuntimeSwitchService {
   /** Validate and plan a successor-first runtime/account move, executing it under the seat's lifecycle guard unless dry-run. */
   async setRuntime(input: SetRuntimeInput): Promise<SetRuntimeResult> {
     const refuse = (code: string, message: string, guidance?: string): RuntimeSwitchRefusal => ({ ok: false, code, message, ...(guidance ? { guidance } : {}) });
+    const normalizedRuntime = normalizeRuntimeAlias(input.runtime);
     // A built-in runtime, or a community harness whose installed preset defines it. Anything else is a typo, not a target.
-    if (input.runtime !== "codex" && input.runtime !== "claude-code" && input.runtime !== "pi" && input.runtime !== "omp" && input.runtime !== "omp-tui" && !isCommunityHarnessRuntime(input.runtime)) {
-      return refuse("invalid_runtime_settings", "Choose --runtime codex, --runtime claude-code, --runtime pi, --runtime omp, --runtime omp-tui, or the name of an installed community harness (rig community-harness list).");
+    if (normalizedRuntime !== "codex" && normalizedRuntime !== "claude-code" && normalizedRuntime !== "antigravity" && normalizedRuntime !== "pi" && normalizedRuntime !== "omp" && normalizedRuntime !== "omp-tui" && !isCommunityHarnessRuntime(normalizedRuntime)) {
+      return refuse("invalid_runtime_settings", "Choose --runtime codex, --runtime claude-code, --runtime antigravity (or agy), --runtime pi, --runtime omp, --runtime omp-tui, or the name of an installed community harness (rig community-harness list).");
     }
-    const target: SwitchRuntime = input.runtime;
+    const target: SwitchRuntime = normalizedRuntime;
     if ((target === "omp" || target === "omp-tui") && (input.accountHome !== undefined || input.accountToken !== undefined || input.clearAccountHome)) {
       return refuse("invalid_runtime_settings", "OMP uses its isolated seat home and provider credentials; account-home switching is not supported.");
     }
@@ -287,8 +288,8 @@ export class SeatRuntimeSwitchService {
     const sourceRuntime: string = node.runtime ?? "";
     const sourceIsCommunity = !!sourceRuntime && isCommunityHarnessRuntime(sourceRuntime)
       && communityHarnessOf(seatCommunityHarnessSelect(db, node.id), sourceRuntime) !== null;
-    if (!sourceIsCommunity && sourceRuntime !== "codex" && sourceRuntime !== "claude-code" && sourceRuntime !== "pi" && sourceRuntime !== "omp" && sourceRuntime !== "omp-tui") {
-      return refuse("runtime_switch_unsupported", `${seatRef} runs ${node.runtime ?? "an unknown runtime"}; only Codex, Claude Code, Pi, OMP and community-harness seats can change runtime.`);
+    if (!sourceIsCommunity && sourceRuntime !== "codex" && sourceRuntime !== "claude-code" && sourceRuntime !== "antigravity" && sourceRuntime !== "pi" && sourceRuntime !== "omp" && sourceRuntime !== "omp-tui") {
+      return refuse("runtime_switch_unsupported", `${seatRef} runs ${node.runtime ?? "an unknown runtime"}; only Codex, Claude Code, Antigravity, Pi, OMP and community-harness seats can change runtime.`);
     }
     if (node.runtime === "pi" && target === "claude-code") {
       try {
