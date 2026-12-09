@@ -40,9 +40,15 @@ export default class OpenRigInbox extends View {
     this.busyId = null;
     this.operatorBusy = false;
     this.operatorNotice = null;
+    this.lastFocusOperatorToken = 0;
     this.replyInput = InputState.new({ placeholder: "Type reply to escalation…" });
     this.operatorInput = InputState.new({ placeholder: "Ask or tell operator (e.g. allow uv run)…" });
     if (checking()) return;
+
+    this.operatorInput.on("submit", (_e, cx) => {
+      const op = (shared("openrig.state") || {}).operator;
+      if (op?.seat) this.sendToOperator(op.seat, cx);
+    });
 
     cx.spawn(async (cx) => {
       for (;;) {
@@ -187,9 +193,17 @@ export default class OpenRigInbox extends View {
     });
   }
 
-  render() {
+  render(cx) {
     const t = theme();
     const snap = shared("openrig.state") || {};
+    if (!checking()) {
+      const focusTok = Number(shared("openrig.focusOperator") || 0);
+      if (focusTok > this.lastFocusOperatorToken) {
+        this.lastFocusOperatorToken = focusTok;
+        this.operatorInput.focus();
+        cx.timer.after(80, () => this.operatorInput.focus());
+      }
+    }
     const items = snap.needsYou || [];
     const seats = snap.seats || [];
     const seatByName = new Map(seats.map((s) => [s.sessionName, s]));

@@ -1,0 +1,13 @@
+{
+  "place": "none",
+  "overlay": { "width": 520, "height": 420 },
+  "palette": [
+    {
+      "title": "OpenRig: Go to space (fuzzy)…",
+      "group": "OpenRig",
+      "command": "mod.open",
+      "args": { "name": "openrig-space-picker" },
+      "words": "space jump switch fuzzy rig"
+    }
+  ]
+}

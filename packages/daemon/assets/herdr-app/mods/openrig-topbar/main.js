@@ -63,6 +63,11 @@ export default class OpenRigTopbar extends View {
       for (;;) {
         const cmd = await nextCommand();
         if (cmd === "refresh") this.poll(cx);
+        else if (cmd === "operator") {
+          run("layout.show", { id: "openrig-drawer" });
+          run("layout.select", { stack: "openrig-drawer", child: "openrig-inbox" });
+          setShared("openrig.focusOperator", Date.now());
+        }
         cx.notify();
       }
     });
