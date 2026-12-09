@@ -1,6 +1,6 @@
-// OpenRig Fleet Sidebar: Rigs -> Pods -> Seats hierarchy with live herdr-core
-// OSC 7501 status, Antigravity/Claude/Codex/Pi runtime icons, context % meter,
-// pop-out floating seat windows, right-click seat menu, and optional Herdr Spaces.
+// OpenRig Fleet Sidebar: Rigs -> Seats tree with crisp Geist typography,
+// live herdr-core OSC 7501 status, Antigravity/Claude/Codex/Pi icons,
+// context % pill, direct main-stage docking on click, right-click menu, and Herdr Spaces.
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import {
@@ -88,15 +88,15 @@ function popOutSeat(seat) {
   openOverlay({
     kind: "window",
     key: `openrig-seat-${seat.sessionName}`,
-    width: 780,
-    height: 520,
+    width: 820,
+    height: 540,
     layout: {
       type: "column",
       children: [
         {
           id: `hdr-${seat.sessionName}`,
           type: "block",
-          size: { px: 32 },
+          size: { px: 40 },
           content: {
             mod: "openrig-seat-header",
             props: {
@@ -122,7 +122,7 @@ export default class OpenRigFleet extends View {
   init(_props, cx) {
     this.handle = cx.focus_handle();
     this.collapsed = new Set();
-    this.size = { width: 268, height: 600 };
+    this.size = { width: 300, height: 600 };
     if (checking()) return;
 
     cx.spawn(async (cx) => {
@@ -148,7 +148,9 @@ export default class OpenRigFleet extends View {
 
   handleKey(e, cx) {
     const snap = shared("openrig.state") || {};
-    const list = snap.seats || [];
+    const opts = layoutOptions();
+    const hideLegacyTui = opts.hide_legacy_tui_seat !== false;
+    const list = (snap.seats || []).filter((s) => !(hideLegacyTui && s.logicalId === "operator.human" && s.runtime === "terminal"));
     if (!list.length) return;
     const cur = shared("openrig.selectedSeat");
     const idx = Math.max(0, list.findIndex((s) => s.sessionName === cur));
@@ -170,10 +172,21 @@ export default class OpenRigFleet extends View {
   renderIcon(runtime, t) {
     const spec = RUNTIME_ICONS[runtime];
     if (!spec) {
-      return div().w(14).h(14).rounded(3).bg(t.raised).text_size(9).text_color(t.muted).flex().items_center().justify_center().child((runtime || "?").slice(0, 1).toUpperCase());
+      return div()
+        .w(18)
+        .h(18)
+        .rounded(4)
+        .bg(t.raised)
+        .text_size(11)
+        .font_semibold()
+        .text_color(t.muted)
+        .flex()
+        .items_center()
+        .justify_center()
+        .child((runtime || "?").slice(0, 1).toUpperCase());
     }
-    if (spec.tint) return svg(spec.path).w(14).h(14).text_color(t.muted);
-    return image(spec.path).w(14).h(14);
+    if (spec.tint) return svg(spec.path).w(18).h(18).text_color(t.muted);
+    return image(spec.path).w(18).h(18);
   }
 
   render() {
@@ -183,17 +196,18 @@ export default class OpenRigFleet extends View {
     const rigs = snap.rigs || [];
     const selectedSeat = shared("openrig.selectedSeat") || null;
     const focusedTerm = focused()?.terminal || null;
-    const rail = (this.size?.width || 268) < 110;
+    const rail = (this.size?.width || 300) < 120;
+    const hideLegacyTui = opts.hide_legacy_tui_seat !== false;
 
-    // Publish live seat terminal order for agent.next / agent.prev / agent.select.
-    const orderedAddrs = (snap.seats || []).map((s) => s.herdrAddress).filter(Boolean);
+    const orderedAddrs = (snap.seats || [])
+      .filter((s) => !(hideLegacyTui && s.logicalId === "operator.human" && s.runtime === "terminal"))
+      .map((s) => s.herdrAddress)
+      .filter(Boolean);
     if (orderedAddrs.length > 0 && !checking()) setAgentOrder(orderedAddrs);
 
-    // Live agent statuses from herdr-core OSC 7501.
     const liveAgentMap = new Map((agents() || []).map((a) => [a.address, a]));
 
     const rigRows = [];
-    const hideLegacyTui = opts.hide_legacy_tui_seat !== false;
     for (const rig of rigs) {
       const isCollapsed = this.collapsed.has(rig.id);
       const rigSeats = (rig.seats || []).filter((s) => !(hideLegacyTui && s.logicalId === "operator.human" && s.runtime === "terminal"));
@@ -202,11 +216,11 @@ export default class OpenRigFleet extends View {
       rigRows.push(
         h_flex()
           .id(`rig-${rig.id}`)
-          .px(rail ? 6 : 10)
-          .h(28)
+          .px(rail ? 8 : 10)
+          .h(34)
           .items_center()
           .justify_between()
-          .rounded(6)
+          .rounded(7)
           .hover((s) => s.bg(t.hover))
           .on_click((_e, cx) => {
             if (this.collapsed.has(rig.id)) this.collapsed.delete(rig.id);
@@ -215,12 +229,12 @@ export default class OpenRigFleet extends View {
           })
           .child(
             h_flex()
-              .gap(6)
+              .gap(8)
               .items_center()
-              .child(div().text_size(10).text_color(t.dim).child(isCollapsed ? "▸" : "▾"))
+              .child(div().text_size(12).text_color(t.dim).child(isCollapsed ? "▸" : "▾"))
               .child(
                 div()
-                  .text_size(12)
+                  .text_size(14)
                   .font_semibold()
                   .text_color(t.foreground)
                   .truncate()
@@ -230,12 +244,12 @@ export default class OpenRigFleet extends View {
           .when(!rail, (el) =>
             el.child(
               h_flex()
-                .gap(4)
+                .gap(5)
                 .items_center()
                 .when(blockedCount > 0, (b) =>
-                  b.child(div().px(5).rounded(4).bg(t.blocked).text_color(t.solid_foreground || t.foreground).text_size(10).child(String(blockedCount))),
+                  b.child(div().px(6).py(1).rounded(5).bg(t.blocked).text_color(t.solid_foreground || t.foreground).text_size(11).font_semibold().child(String(blockedCount))),
                 )
-                .child(div().text_size(10).text_color(t.dim).child(String(rigSeats.length))),
+                .child(div().px(6).py(1).rounded(5).bg(t.background).text_size(11).text_color(t.dim).child(String(rigSeats.length))),
             ),
           ),
       );
@@ -248,21 +262,23 @@ export default class OpenRigFleet extends View {
           const color = statusColor(status, t);
 
           const statusGlyph = status === "working"
-            ? div().w(12).text_size(11).text_color(color).frames(["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"], 90)
+            ? div().w(14).text_size(13).text_color(color).frames(["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"], 90)
             : status === "blocked"
-              ? div().w(8).h(8).rounded(4).bg(color).loop("opacity", { from: 0.4, to: 1, period: 1100 })
-              : div().w(8).h(8).rounded(4).bg(color);
+              ? div().w(9).h(9).rounded(5).bg(color).loop("opacity", { from: 0.4, to: 1, period: 1100 })
+              : div().w(9).h(9).rounded(5).bg(color);
 
           rigRows.push(
             h_flex()
               .id(`seat-${seat.sessionName}`)
-              .px(rail ? 8 : 14)
-              .h(30)
-              .gap(8)
+              .px(rail ? 10 : 12)
+              .py(6)
+              .gap(9)
               .items_center()
               .justify_between()
-              .rounded(6)
+              .rounded(8)
               .bg(isSelected ? t.selected : t.chrome)
+              .border(1)
+              .border_color(isSelected ? t.accent : t.chrome)
               .hover((s) => s.bg(isSelected ? t.selected : t.hover))
               .on_click(() => this.selectSeat(seat, true))
               .on_mouse_down("right", (_e, cx) => {
@@ -272,14 +288,14 @@ export default class OpenRigFleet extends View {
                   mod: "openrig-seat-menu",
                   kind: "popup",
                   at: "pointer",
-                  width: 220,
-                  height: 230,
+                  width: 250,
+                  height: 270,
                   props: { seat },
                 });
               })
               .child(
                 h_flex()
-                  .gap(7)
+                  .gap(9)
                   .items_center()
                   .flex_1()
                   .overflow_hidden()
@@ -290,15 +306,21 @@ export default class OpenRigFleet extends View {
                       v_flex()
                         .flex_1()
                         .overflow_hidden()
+                        .gap(1)
                         .child(
                           div()
-                            .text_size(12)
+                            .text_size(14)
+                            .font_medium()
                             .text_color(seat.alive ? t.foreground : t.dim)
                             .truncate()
                             .child(seat.logicalId),
                         )
-                        .when(seat.parked, (p) =>
-                          p.child(div().text_size(10).text_color(t.working).child("◌ parked with baton")),
+                        .child(
+                          div()
+                            .text_size(12)
+                            .text_color(seat.parked ? t.working : t.muted)
+                            .truncate()
+                            .child(seat.parked ? "◌ parked with baton" : `${seat.runtime} · ${status}`),
                         ),
                     ),
                   ),
@@ -306,7 +328,12 @@ export default class OpenRigFleet extends View {
               .when(!rail && typeof seat.contextPercent === "number", (el) =>
                 el.child(
                   div()
-                    .text_size(10)
+                    .px(6)
+                    .py(2)
+                    .rounded(5)
+                    .bg(t.background)
+                    .text_size(11)
+                    .font_medium()
                     .text_color(seat.contextPercent >= 80 ? t.blocked : t.dim)
                     .child(`${Math.round(seat.contextPercent)}%`),
                 ),
@@ -331,15 +358,15 @@ export default class OpenRigFleet extends View {
       })
       .child(
         h_flex()
-          .px(10)
-          .h(30)
+          .px(14)
+          .h(38)
           .items_center()
           .justify_between()
           .border_b(1)
           .border_color(t.border)
-          .child(div().text_size(11).font_semibold().text_color(t.muted).child(rail ? "RIGS" : "FLEET"))
+          .child(div().text_size(12).font_semibold().text_color(t.muted).child(rail ? "RIGS" : "FLEET"))
           .when(!rail, (el) =>
-            el.child(div().text_size(10).text_color(t.dim).child(`${rigs.length} rigs`)),
+            el.child(div().text_size(12).text_color(t.dim).child(`${rigs.length} ${rigs.length === 1 ? "rig" : "rigs"}`)),
           ),
       )
       .child(
@@ -347,15 +374,15 @@ export default class OpenRigFleet extends View {
           .id("openrig-fleet-scroll")
           .flex_1()
           .overflow_y_scrollbar()
-          .p(6)
-          .gap(2)
+          .p(8)
+          .gap(4)
           .when(rigRows.length === 0, (el) =>
             el.child(
               div()
-                .p(10)
-                .text_size(12)
+                .p(12)
+                .text_size(13)
                 .text_color(t.dim)
-                .child(snap.connected ? "No rigs yet. Click + Rig to launch." : "Connecting to OpenRig daemon…"),
+                .child(snap.connected ? "No rigs yet. Click + New Rig to launch." : "Connecting to OpenRig daemon…"),
             ),
           )
           .children(rigRows)
@@ -363,10 +390,10 @@ export default class OpenRigFleet extends View {
             el
               .child(
                 div()
-                  .mt(10)
+                  .mt(14)
                   .mb(4)
-                  .px(8)
-                  .text_size(10)
+                  .px(10)
+                  .text_size(11)
                   .font_semibold()
                   .text_color(t.dim)
                   .child("HERDR SPACES"),
@@ -376,19 +403,19 @@ export default class OpenRigFleet extends View {
                   h_flex()
                     .id(`space-${sp.id}`)
                     .px(10)
-                    .h(26)
-                    .gap(6)
+                    .h(34)
+                    .gap(8)
                     .items_center()
                     .justify_between()
-                    .rounded(6)
+                    .rounded(7)
                     .bg(sp.active ? t.raised : t.chrome)
                     .hover((s) => s.bg(t.hover))
                     .on_click(() => {
                       run("space.select", { id: sp.id });
                       run("layout.select", { stack: "openrig-stage", child: "openrig-tabs" });
                     })
-                    .child(div().text_size(12).text_color(sp.active ? t.foreground : t.muted).truncate().child(sp.name))
-                    .child(div().text_size(10).text_color(t.dim).child(sp.machine || "local")),
+                    .child(div().text_size(14).text_color(sp.active ? t.foreground : t.muted).truncate().child(sp.name))
+                    .child(div().text_size(12).text_color(t.dim).child(sp.machine || "local")),
                 ),
               ),
           ),

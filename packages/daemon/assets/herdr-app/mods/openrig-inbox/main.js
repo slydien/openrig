@@ -1,6 +1,5 @@
 // OpenRig Needs You Inbox: native triage for permission prompts, structured
-// operator questions, and escalations. Supports one-click Approve/Deny,
-// free-text reply via InputState, and `openrig-inbox.next` keyboard shortcut.
+// operator questions, and escalations.
 import { View, div } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { checking, exec, nextCommand, notify, run, setShared, shared, theme } from "herdr";
@@ -107,12 +106,12 @@ export default class OpenRigInbox extends View {
         .id("openrig-inbox-empty")
         .size_full()
         .bg(t.surface)
-        .p(16)
-        .gap(6)
-        .child(div().text_size(13).font_semibold().text_color(t.foreground).child("All clear"))
+        .p(20)
+        .gap(8)
+        .child(div().text_size(16).font_semibold().text_color(t.foreground).child("All clear"))
         .child(
           div()
-            .text_size(12)
+            .text_size(14)
             .text_color(t.muted)
             .child(snap.connected ? "No permissions, questions, or escalations need you right now." : "Daemon offline."),
         );
@@ -126,8 +125,8 @@ export default class OpenRigInbox extends View {
       .size_full()
       .bg(t.surface)
       .overflow_y_scrollbar()
-      .p(10)
-      .gap(8)
+      .p(14)
+      .gap(10)
       .children(
         items.map((item, idx) => {
           const id = String(item.id || item.askId || item.qitemId || idx);
@@ -138,9 +137,9 @@ export default class OpenRigInbox extends View {
 
           return v_flex()
             .id(`inbox-${id}`)
-            .p(10)
-            .gap(6)
-            .rounded(8)
+            .p(12)
+            .gap(8)
+            .rounded(10)
             .bg(t.background)
             .border(1)
             .border_color(isSelected ? t.accent : t.border)
@@ -153,39 +152,39 @@ export default class OpenRigInbox extends View {
               h_flex()
                 .items_center()
                 .justify_between()
-                .gap(6)
-                .child(div().text_size(11).font_semibold().text_color(t.blocked).child(isPermission ? "▲ PERMISSION" : "▲ NEEDS YOU"))
+                .gap(8)
+                .child(div().text_size(12).font_semibold().text_color(t.blocked).child(isPermission ? "▲ PERMISSION" : "▲ NEEDS YOU"))
                 .when(Boolean(seatName), (el) =>
-                  el.child(div().text_size(11).text_color(t.muted).truncate().child(seatName)),
+                  el.child(div().text_size(12).text_color(t.muted).truncate().child(seatName)),
                 ),
             )
             .child(
               div()
-                .text_size(12)
+                .text_size(14)
                 .font_medium()
                 .text_color(t.foreground)
                 .child(item.title || item.summary || item.question || item.command || "Action required"),
             )
             .when(Boolean(item.detail || item.reason), (el) =>
-              el.child(div().text_size(11).text_color(t.muted).child(String(item.detail || item.reason))),
+              el.child(div().text_size(13).text_color(t.muted).child(String(item.detail || item.reason))),
             )
             .child(
               h_flex()
-                .gap(6)
+                .gap(8)
                 .items_center()
                 .when(isPermission, (el) =>
                   el
                     .child(
                       div()
                         .id(`approve-${id}`)
-                        .px(10)
-                        .h(26)
+                        .px(12)
+                        .h(30)
                         .flex()
                         .items_center()
                         .rounded(6)
                         .bg(t.done)
                         .text_color(t.solid_foreground || t.foreground)
-                        .text_size(11)
+                        .text_size(13)
                         .font_semibold()
                         .on_click((e, cx) => {
                           e.stop_propagation?.();
@@ -196,14 +195,14 @@ export default class OpenRigInbox extends View {
                     .child(
                       div()
                         .id(`deny-${id}`)
-                        .px(10)
-                        .h(26)
+                        .px(12)
+                        .h(30)
                         .flex()
                         .items_center()
                         .rounded(6)
                         .bg(t.blocked)
                         .text_color(t.solid_foreground || t.foreground)
-                        .text_size(11)
+                        .text_size(13)
                         .font_semibold()
                         .on_click((e, cx) => {
                           e.stop_propagation?.();
@@ -216,14 +215,14 @@ export default class OpenRigInbox extends View {
                   el.child(
                     div()
                       .id(`jump-${id}`)
-                      .px(8)
-                      .h(26)
+                      .px(10)
+                      .h(30)
                       .flex()
                       .items_center()
                       .rounded(6)
                       .bg(t.raised)
                       .text_color(t.foreground)
-                      .text_size(11)
+                      .text_size(13)
                       .on_click(() => run("pane.focus", { terminal: seatObj.herdrAddress }))
                       .child("Jump"),
                   ),
@@ -235,23 +234,23 @@ export default class OpenRigInbox extends View {
         el.child(
           v_flex()
             .mt(4)
-            .p(8)
-            .gap(6)
-            .rounded(8)
+            .p(12)
+            .gap(8)
+            .rounded(10)
             .bg(t.chrome)
             .border(1)
             .border_color(t.border)
-            .child(div().text_size(11).font_semibold().text_color(t.muted).child("Reply"))
+            .child(div().text_size(12).font_semibold().text_color(t.muted).child("Reply"))
             .child(
               Input.new(this.replyInput)
-                .px(8)
-                .py(6)
-                .rounded(6)
+                .px(10)
+                .py(7)
+                .rounded(7)
                 .bg(t.background)
                 .border(1)
                 .border_color(t.input || t.border)
                 .text_color(t.foreground)
-                .text_size(12),
+                .text_size(14),
             )
             .child(
               h_flex()
@@ -259,14 +258,14 @@ export default class OpenRigInbox extends View {
                 .child(
                   div()
                     .id("inbox-send-reply")
-                    .px(10)
-                    .h(26)
+                    .px(14)
+                    .h(32)
                     .flex()
                     .items_center()
-                    .rounded(6)
+                    .rounded(7)
                     .bg(t.solid)
                     .text_color(t.solid_foreground)
-                    .text_size(11)
+                    .text_size(13)
                     .font_semibold()
                     .on_click((_e, cx) => this.sendReply(activeItem, this.replyInput.value(), cx))
                     .child("Send reply"),

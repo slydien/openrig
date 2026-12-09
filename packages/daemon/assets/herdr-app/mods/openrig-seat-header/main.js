@@ -1,6 +1,4 @@
-// 32 px live header for OpenRig seat cells and floating pop-out seat windows.
-// Presses outside buttons drag the floating window; buttons stop propagation.
-// Closing a pop-out window ONLY closes the overlay — it NEVER kills the seat!
+// 42 px live header for OpenRig seat stage and floating pop-out seat windows.
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { checking, closeOverlay, openOverlay, props, run, setShared, shared, theme } from "herdr";
@@ -8,7 +6,6 @@ import { checking, closeOverlay, openOverlay, props, run, setShared, shared, the
 export default class OpenRigSeatHeader extends View {
   init(p) {
     if (!checking() && p?.terminal) {
-      // Once the newly mounted seat block renders, hand keyboard focus straight to it.
       run("pane.focus", { terminal: p.terminal });
     }
   }
@@ -28,12 +25,13 @@ export default class OpenRigSeatHeader extends View {
     const btn = (id, label, onClick) =>
       div()
         .id(id)
-        .px(7)
-        .h(22)
+        .px(10)
+        .h(28)
         .flex()
         .items_center()
-        .rounded(4)
-        .text_size(11)
+        .rounded(6)
+        .text_size(13)
+        .font_medium()
         .text_color(t.muted)
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -43,8 +41,8 @@ export default class OpenRigSeatHeader extends View {
     return h_flex()
       .id("openrig-seat-header")
       .size_full()
-      .px(10)
-      .gap(8)
+      .px(14)
+      .gap(10)
       .items_center()
       .justify_between()
       .bg(t.chrome)
@@ -52,7 +50,7 @@ export default class OpenRigSeatHeader extends View {
       .border_color(t.border)
       .child(
         h_flex()
-          .gap(7)
+          .gap(9)
           .items_center()
           .flex_1()
           .overflow_hidden()
@@ -63,18 +61,27 @@ export default class OpenRigSeatHeader extends View {
               ),
             ),
           )
-          .child(div().w(8).h(8).rounded(4).bg(statusColor))
-          .child(div().text_size(12).font_semibold().text_color(t.foreground).truncate().child(p.title || seatName || "Seat"))
-          .child(div().text_size(11).text_color(t.dim).truncate().child(p.runtime || liveSeat?.runtime || "")),
+          .child(div().w(9).h(9).rounded(5).bg(statusColor))
+          .child(div().text_size(14).font_semibold().text_color(t.foreground).truncate().child(p.title || seatName || "Seat"))
+          .child(
+            div()
+              .px(7)
+              .py(2)
+              .rounded(5)
+              .bg(t.background)
+              .text_size(12)
+              .text_color(t.muted)
+              .child(p.runtime || liveSeat?.runtime || ""),
+          ),
       )
       .child(
         h_flex()
-          .gap(4)
+          .gap(6)
           .items_center()
           .when(Boolean(terminal), (el) =>
             el
               .child(btn("sh-focus", "Focus", () => run("pane.focus", { terminal })))
-              .child(btn("sh-int", "Int", () => run("terminal.send_key", { keys: "ctrl-c", terminal }))),
+              .child(btn("sh-int", "Interrupt", () => run("terminal.send_key", { keys: "ctrl-c", terminal }))),
           )
           .when(docked && Boolean(terminal), (el) =>
             el.child(
@@ -90,7 +97,7 @@ export default class OpenRigSeatHeader extends View {
                       {
                         id: `hdr-${seatName}`,
                         type: "block",
-                        size: { px: 32 },
+                        size: { px: 40 },
                         content: {
                           mod: "openrig-seat-header",
                           props: {

@@ -29,12 +29,12 @@ export default class OpenRigSeatMenu extends View {
     const item = (id, label, onClick, danger = false) =>
       div()
         .id(id)
-        .px(10)
-        .h(28)
+        .px(12)
+        .h(32)
         .flex()
         .items_center()
-        .rounded(5)
-        .text_size(12)
+        .rounded(6)
+        .text_size(14)
         .text_color(danger ? t.blocked : t.foreground)
         .hover((s) => s.bg(t.hover))
         .on_click((e, cx) => {
@@ -46,10 +46,10 @@ export default class OpenRigSeatMenu extends View {
     return v_flex()
       .id("openrig-seat-menu")
       .size_full()
-      .p(6)
-      .gap(2)
+      .p(8)
+      .gap(3)
       .bg(t.popover || t.surface)
-      .child(div().px(8).py(4).text_size(11).font_semibold().text_color(t.muted).truncate().child(seat.sessionName || "Seat"))
+      .child(div().px(10).py(5).text_size(12).font_semibold().text_color(t.muted).truncate().child(seat.sessionName || "Seat"))
       .when(Boolean(seat.herdrAddress), (el) =>
         el
           .child(item("sm-focus", "Focus terminal", () => run("pane.focus", { terminal: seat.herdrAddress })))
@@ -58,15 +58,15 @@ export default class OpenRigSeatMenu extends View {
               openOverlay({
                 kind: "window",
                 key: `openrig-seat-${seat.sessionName}`,
-                width: 780,
-                height: 520,
+                width: 820,
+                height: 540,
                 layout: {
                   type: "column",
                   children: [
                     {
                       id: `hdr-${seat.sessionName}`,
                       type: "block",
-                      size: { px: 32 },
+                      size: { px: 40 },
                       content: {
                         mod: "openrig-seat-header",
                         props: {

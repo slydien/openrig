@@ -3,6 +3,7 @@
   "title": "OpenRig",
   "type": "column",
   "background": "canvas",
+  "ui_font": "Geist",
   "options": {
     "sidebar_mode": {
       "kind": "choice",
@@ -15,7 +16,7 @@
         { "value": "hidden", "label": "Hidden" }
       ],
       "set": {
-        "rail": { "openrig-fleet": { "size": { "px": 56 } } },
+        "rail": { "openrig-fleet": { "size": { "px": 64 } } },
         "hidden": { "openrig-fleet": { "hidden": true } }
       }
     },
@@ -69,7 +70,7 @@
     {
       "id": "openrig-topbar",
       "type": "block",
-      "size": { "px": 38 },
+      "size": { "px": 46 },
       "content": { "mod": "openrig-topbar" }
     },
     {
@@ -80,9 +81,9 @@
         {
           "id": "openrig-fleet",
           "type": "block",
-          "size": { "px": 268 },
-          "min": 52,
-          "max": 440,
+          "size": { "px": 300 },
+          "min": 60,
+          "max": 480,
           "content": { "mod": "openrig-fleet" }
         },
         {
@@ -108,7 +109,7 @@
                 {
                   "id": "openrig-seat-stage-header",
                   "type": "block",
-                  "size": { "px": 34 },
+                  "size": { "px": 42 },
                   "content": { "mod": "openrig-seat-header", "props": { "docked": true } }
                 },
                 {
@@ -126,13 +127,13 @@
                 "tab": "active",
                 "pane": {
                   "gap": 8,
-                  "radius": 6,
+                  "radius": 8,
                   "background": "background",
                   "border": { "width": 1, "color": "border" },
                   "focus": { "width": 1, "color": "accent" },
                   "header": {
                     "content": { "mod": "pane" },
-                    "height": 30,
+                    "height": 34,
                     "position": "top",
                     "reveal": "always"
                   },
@@ -146,12 +147,12 @@
           "id": "openrig-drawer",
           "type": "stack",
           "active": "openrig-inbox",
-          "size": { "px": 372 },
-          "min": 280,
-          "max": 580,
+          "size": { "px": 404 },
+          "min": 300,
+          "max": 620,
           "header": {
             "content": { "mod": "openrig-drawer-tabs", "props": { "stack": "openrig-drawer" } },
-            "height": 36
+            "height": 44
           },
           "children": [
             {

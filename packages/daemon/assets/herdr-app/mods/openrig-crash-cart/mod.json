@@ -1,6 +1,6 @@
 {
   "place": "none",
-  "overlay": { "width": 460, "height": 280 },
+  "overlay": { "width": 520, "height": 320 },
   "palette": [
     {
       "title": "OpenRig: Crash Cart / Daemon Recovery",

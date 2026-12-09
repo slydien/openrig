@@ -1,17 +1,17 @@
-// OpenRig Native GPUI Explorer: full native replacement for the legacy Ink TUI
-// (`operator.human`). Provides Topology, Specs (Rig / Agent / Workflow with live
-// source preview & one-click Launch), Projects, Feed, and System (daemon health,
-// provider bindings, settings, Crash Cart) right inside the Herdr main stage.
+// OpenRig Native GPUI Explorer: full native replacement for the legacy Ink TUI.
+// Provides Topology, Specs (Rig / Agent / Workflow with live source preview & Launch),
+// Projects, Feed, and System (daemon health, backend switcher, provider bindings)
+// with spacious typography and clean GPUI layout.
 import { View, div } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { checking, exec, layout, notify, pickFolder, run, setShared, shared, theme } from "herdr";
 
 const SECTIONS = [
-  { id: "topology", label: "TOPOLOGY" },
-  { id: "specs", label: "SPECS" },
-  { id: "projects", label: "PROJECTS" },
-  { id: "feed", label: "FEED" },
-  { id: "system", label: "SYSTEM" },
+  { id: "topology", icon: "◈", label: "Topology" },
+  { id: "specs", icon: "▤", label: "Specs" },
+  { id: "projects", icon: "◫", label: "Projects" },
+  { id: "feed", icon: "⚡", label: "Feed" },
+  { id: "system", icon: "⚙", label: "System" },
 ];
 
 const LAUNCH_RUNTIMES = ["", "antigravity", "claude", "codex", "pi"];
@@ -98,7 +98,7 @@ export default class OpenRigExplorer extends View {
     this.launchFolder = "";
     this.busy = null;
     this.loadedKey = null;
-    this.specFilter = InputState.new({ placeholder: "Filter specs…" });
+    this.specFilter = InputState.new({ placeholder: "Search specs…" });
     if (checking()) return;
     this.loadSection("specs", cx);
   }
@@ -199,17 +199,26 @@ export default class OpenRigExplorer extends View {
   renderTopology(t, snap) {
     const rigs = snap.rigs || [];
     if (rigs.length === 0) {
-      return div().p(16).text_size(12).text_color(t.dim).child("No rigs running yet. Open SPECS to launch one.");
+      return v_flex()
+        .p(20)
+        .gap(6)
+        .rounded(10)
+        .bg(t.surface)
+        .border(1)
+        .border_color(t.border)
+        .child(div().text_size(16).font_semibold().text_color(t.foreground).child("No rigs running"))
+        .child(div().text_size(14).text_color(t.muted).child("Open Specs on the left to launch your first agent team."));
     }
     return v_flex()
-      .gap(12)
+      .gap(14)
+      .child(div().text_size(18).font_semibold().text_color(t.foreground).child("Fleet Topology"))
       .children(
         rigs.map((rig) =>
           v_flex()
             .id(`topo-rig-${rig.id}`)
-            .p(12)
-            .gap(8)
-            .rounded(8)
+            .p(16)
+            .gap(10)
+            .rounded(10)
             .bg(t.surface)
             .border(1)
             .border_color(t.border)
@@ -219,72 +228,75 @@ export default class OpenRigExplorer extends View {
                 .justify_between()
                 .child(
                   h_flex()
-                    .gap(8)
+                    .gap(10)
                     .items_center()
-                    .child(div().text_size(14).font_semibold().text_color(t.foreground).child(rig.name))
-                    .child(div().px(6).py(2).rounded(4).bg(t.raised).text_size(10).text_color(t.done).child(rig.status)),
+                    .child(div().text_size(16).font_semibold().text_color(t.foreground).child(rig.name))
+                    .child(div().px(8).py(2).rounded(6).bg(t.raised).text_size(12).font_medium().text_color(t.done).child(rig.status)),
                 )
-                .child(div().text_size(11).text_color(t.dim).child(`${(rig.seats || []).length} seats`)),
+                .child(div().text_size(13).text_color(t.dim).child(`${(rig.seats || []).length} seats`)),
             )
             .children(
               (rig.seats || []).map((seat) => {
                 const isLegacyTui = seat.logicalId === "operator.human" && seat.runtime === "terminal";
                 return h_flex()
                   .id(`topo-seat-${seat.sessionName}`)
-                  .p(8)
-                  .gap(8)
+                  .p(12)
+                  .gap(10)
                   .items_center()
                   .justify_between()
-                  .rounded(6)
+                  .rounded(8)
                   .bg(t.background)
                   .border(1)
                   .border_color(t.border)
+                  .hover((s) => s.border_color(t.accent))
                   .child(
                     v_flex()
                       .flex_1()
                       .overflow_hidden()
-                      .gap(2)
+                      .gap(3)
                       .child(
                         h_flex()
-                          .gap(6)
+                          .gap(8)
                           .items_center()
-                          .child(div().text_size(12).font_medium().text_color(t.foreground).child(seat.logicalId))
-                          .child(div().px(5).py(1).rounded(4).bg(t.raised).text_size(10).text_color(t.muted).child(isLegacyTui ? "legacy-tui" : seat.runtime))
-                          .child(div().text_size(10).text_color(t.dim).child(`pod: ${seat.pod}`)),
+                          .child(div().text_size(14).font_semibold().text_color(t.foreground).child(seat.logicalId))
+                          .child(div().px(7).py(2).rounded(5).bg(t.raised).text_size(12).text_color(t.muted).child(isLegacyTui ? "legacy-tui" : seat.runtime))
+                          .child(div().text_size(12).text_color(t.dim).child(`pod · ${seat.pod}`)),
                       )
-                      .child(div().text_size(11).text_color(t.dim).truncate().child(`${seat.sessionName}${seat.herdrAddress ? ` · ${seat.herdrAddress}` : ""}`)),
+                      .child(div().text_size(12).text_color(t.dim).truncate().child(`${seat.sessionName}${seat.herdrAddress ? ` · ${seat.herdrAddress}` : ""}`)),
                   )
                   .child(
                     h_flex()
-                      .gap(6)
+                      .gap(8)
                       .when(Boolean(seat.herdrAddress) && !isLegacyTui, (el) =>
                         el.child(
                           div()
                             .id(`topo-open-${seat.sessionName}`)
-                            .px(10)
-                            .h(24)
+                            .px(12)
+                            .h(30)
                             .flex()
                             .items_center()
-                            .rounded(5)
+                            .rounded(6)
                             .bg(t.solid)
                             .text_color(t.solid_foreground)
-                            .text_size(11)
-                            .font_medium()
+                            .text_size(13)
+                            .font_semibold()
+                            .hover((s) => s.bg(t.accent))
                             .on_click(() => dockSeatInStage(seat))
-                            .child("Open"),
+                            .child("Open Terminal"),
                         ),
                       )
                       .child(
                         div()
                           .id(`topo-insp-${seat.sessionName}`)
-                          .px(8)
-                          .h(24)
+                          .px(10)
+                          .h(30)
                           .flex()
                           .items_center()
-                          .rounded(5)
+                          .rounded(6)
                           .bg(t.raised)
                           .text_color(t.foreground)
-                          .text_size(11)
+                          .text_size(13)
+                          .hover((s) => s.bg(t.hover))
                           .on_click(() => {
                             setShared("openrig.selectedSeat", seat.sessionName);
                             run("layout.show", { id: "openrig-drawer" });
@@ -299,7 +311,7 @@ export default class OpenRigExplorer extends View {
       );
   }
 
-  renderSpecs(t, cx) {
+  renderSpecs(t) {
     const q = String(this.specFilter.value() || "").trim().toLowerCase();
     const filtered = this.specs.filter((s) => {
       if (this.specKind !== "all" && s.kind !== this.specKind) return false;
@@ -321,12 +333,12 @@ export default class OpenRigExplorer extends View {
     const kindTab = (k, label) =>
       div()
         .id(`sk-${k}`)
-        .px(8)
-        .h(24)
+        .px(10)
+        .h(30)
         .flex()
         .items_center()
-        .rounded(5)
-        .text_size(11)
+        .rounded(6)
+        .text_size(13)
         .font_medium()
         .bg(this.specKind === k ? t.selected : t.chrome)
         .text_color(this.specKind === k ? t.foreground : t.muted)
@@ -341,45 +353,45 @@ export default class OpenRigExplorer extends View {
 
     return h_flex()
       .size_full()
-      .gap(12)
+      .gap(16)
       .child(
         v_flex()
-          .w(260)
+          .w(310)
           .h_full()
-          .gap(8)
+          .gap(10)
           .child(
             h_flex()
-              .gap(4)
+              .gap(6)
               .child(kindTab("rig", `Rigs (${counts.rig})`))
               .child(kindTab("agent", `Agents (${counts.agent})`))
               .child(kindTab("workflow", `Flows (${counts.workflow})`)),
           )
           .child(
             Input.new(this.specFilter)
-              .px(8)
-              .py(5)
-              .rounded(6)
+              .px(10)
+              .py(7)
+              .rounded(7)
               .bg(t.background)
               .border(1)
               .border_color(t.input || t.border)
               .text_color(t.foreground)
-              .text_size(12),
+              .text_size(14),
           )
           .child(
             v_flex()
               .id("specs-list-scroll")
               .flex_1()
               .overflow_y_scrollbar()
-              .gap(3)
+              .gap(5)
               .children(
                 filtered.map((sp) => {
                   const sel = active && sp.id === active.id;
                   return v_flex()
                     .id(`sp-${sp.id}`)
-                    .px(8)
-                    .py(6)
-                    .gap(2)
-                    .rounded(6)
+                    .px(11)
+                    .py(9)
+                    .gap(3)
+                    .rounded(8)
                     .bg(sel ? t.selected : t.surface)
                     .border(1)
                     .border_color(sel ? t.accent : t.border)
@@ -389,11 +401,12 @@ export default class OpenRigExplorer extends View {
                       h_flex()
                         .items_center()
                         .justify_between()
-                        .child(div().text_size(12).font_medium().text_color(t.foreground).truncate().child(sp.name || sp.id))
-                        .child(div().text_size(10).text_color(t.dim).child(sp.sourceType || sp.kind || "")),
+                        .gap(6)
+                        .child(div().text_size(14).font_semibold().text_color(t.foreground).truncate().child(sp.name || sp.id))
+                        .child(div().px(6).py(1).rounded(4).bg(t.background).text_size(11).text_color(t.dim).child(sp.sourceType || sp.kind || "")),
                     )
                     .when(Boolean(sp.summary), (el) =>
-                      el.child(div().text_size(10).text_color(t.muted).truncate().child(sp.summary)),
+                      el.child(div().text_size(12).text_color(t.muted).truncate().child(sp.summary)),
                     );
                 }),
               ),
@@ -405,14 +418,14 @@ export default class OpenRigExplorer extends View {
           .flex_1()
           .h_full()
           .overflow_y_scrollbar()
-          .p(14)
-          .gap(10)
-          .rounded(8)
+          .p(18)
+          .gap(14)
+          .rounded(10)
           .bg(t.surface)
           .border(1)
           .border_color(t.border)
           .when(!active, (el) =>
-            el.child(div().text_size(12).text_color(t.dim).child("Select a spec on the left to inspect or launch it.")),
+            el.child(div().text_size(14).text_color(t.dim).child("Select a spec on the left to inspect or launch it.")),
           )
           .when(Boolean(active), (el) =>
             el
@@ -420,54 +433,56 @@ export default class OpenRigExplorer extends View {
                 h_flex()
                   .items_center()
                   .justify_between()
-                  .gap(8)
+                  .gap(12)
                   .child(
                     v_flex()
-                      .gap(2)
-                      .child(div().text_size(15).font_semibold().text_color(t.foreground).child(active.name || active.id))
-                      .child(div().text_size(11).text_color(t.dim).child(`${active.kind || "spec"} · v${active.version || "1.0"} · ${active.relativePath || active.sourcePath || ""}`)),
+                      .gap(3)
+                      .child(div().text_size(18).font_semibold().text_color(t.foreground).child(active.name || active.id))
+                      .child(div().text_size(12).text_color(t.dim).child(`${active.kind || "spec"} · v${active.version || "1.0"} · ${active.relativePath || active.sourcePath || ""}`)),
                   )
                   .when(active.kind === "rig", (b) =>
                     b.child(
                       div()
                         .id("spec-launch-btn")
-                        .px(12)
-                        .h(28)
+                        .px(16)
+                        .h(34)
                         .flex()
                         .items_center()
-                        .rounded(6)
+                        .rounded(7)
                         .bg(t.solid)
                         .text_color(t.solid_foreground)
-                        .text_size(12)
+                        .text_size(14)
                         .font_semibold()
+                        .hover((s) => s.bg(t.accent))
                         .on_click((_e, cx) => this.launchRigSpec(active, cx))
                         .child(this.busy === `launch:${active.id}` ? "Launching…" : "Launch Rig"),
                     ),
                   ),
               )
               .when(Boolean(active.summary), (s) =>
-                s.child(div().text_size(12).text_color(t.muted).child(active.summary)),
+                s.child(div().text_size(14).text_color(t.muted).child(active.summary)),
               )
               .when(active.kind === "rig", (s) =>
                 s.child(
                   h_flex()
-                    .gap(6)
+                    .gap(8)
                     .items_center()
-                    .child(div().text_size(11).text_color(t.dim).child("Runtime:"))
+                    .child(div().text_size(13).text_color(t.dim).child("Runtime:"))
                     .children(
                       LAUNCH_RUNTIMES.map((rt) =>
                         div()
                           .id(`exp-rt-${rt || "default"}`)
-                          .px(8)
-                          .h(22)
+                          .px(10)
+                          .h(28)
                           .flex()
                           .items_center()
-                          .rounded(5)
-                          .text_size(11)
+                          .rounded(6)
+                          .text_size(13)
                           .bg(this.launchRuntime === rt ? t.selected : t.background)
                           .text_color(this.launchRuntime === rt ? t.foreground : t.muted)
                           .border(1)
-                          .border_color(t.border)
+                          .border_color(this.launchRuntime === rt ? t.accent : t.border)
+                          .hover((st) => st.bg(t.hover))
                           .on_click((_e, cx) => {
                             this.launchRuntime = rt;
                             cx.notify();
@@ -478,14 +493,15 @@ export default class OpenRigExplorer extends View {
                     .child(
                       div()
                         .id("exp-pick-folder")
-                        .px(8)
-                        .h(22)
+                        .px(10)
+                        .h(28)
                         .flex()
                         .items_center()
-                        .rounded(5)
+                        .rounded(6)
                         .bg(t.raised)
                         .text_color(t.foreground)
-                        .text_size(11)
+                        .text_size(13)
+                        .hover((st) => st.bg(t.hover))
                         .on_click((_e, cx) => {
                           cx.spawn(async (cx) => {
                             const picked = await pickFolder({ prompt: "Choose project folder" });
@@ -495,21 +511,21 @@ export default class OpenRigExplorer extends View {
                             }
                           });
                         })
-                        .child(this.launchFolder ? "Folder ✓" : "Folder…"),
+                        .child(this.launchFolder ? "Folder ✓" : "Choose folder…"),
                     ),
                 ),
               )
               .child(
                 v_flex()
-                  .p(10)
-                  .gap(2)
-                  .rounded(6)
+                  .p(14)
+                  .gap(3)
+                  .rounded(8)
                   .bg(t.background)
                   .border(1)
                   .border_color(t.border)
                   .children(
                     (rawContent ? String(rawContent).split("\n").slice(0, 120) : ["Loading spec source…"]).map((line) =>
-                      div().text_size(11).text_color(t.muted).child(line || " "),
+                      div().text_size(13).text_color(t.muted).child(line || " "),
                     ),
                   ),
               ),
@@ -520,29 +536,30 @@ export default class OpenRigExplorer extends View {
   renderProjects(t) {
     if (this.projects.length === 0) {
       return v_flex()
-        .p(16)
-        .gap(6)
-        .rounded(8)
+        .p(20)
+        .gap(8)
+        .rounded(10)
         .bg(t.surface)
         .border(1)
         .border_color(t.border)
-        .child(div().text_size(13).font_semibold().text_color(t.foreground).child("No projects registered yet"))
-        .child(div().text_size(12).text_color(t.muted).child("Launch a rig from SPECS or click + Rig in the top bar to bind a project folder."));
+        .child(div().text_size(16).font_semibold().text_color(t.foreground).child("No projects registered yet"))
+        .child(div().text_size(14).text_color(t.muted).child("Launch a rig from Specs or click + New Rig in the top bar to bind a project folder."));
     }
     return v_flex()
-      .gap(8)
+      .gap(10)
+      .child(div().text_size(18).font_semibold().text_color(t.foreground).child("Projects"))
       .children(
         this.projects.map((p, i) =>
           v_flex()
             .id(`proj-${p.id || i}`)
-            .p(12)
+            .p(14)
             .gap(4)
-            .rounded(8)
+            .rounded(10)
             .bg(t.surface)
             .border(1)
             .border_color(t.border)
-            .child(div().text_size(13).font_semibold().text_color(t.foreground).child(p.name || p.title || p.id || "Project"))
-            .child(div().text_size(11).text_color(t.muted).child(p.path || p.summary || p.status || "")),
+            .child(div().text_size(15).font_semibold().text_color(t.foreground).child(p.name || p.title || p.id || "Project"))
+            .child(div().text_size(13).text_color(t.muted).child(p.path || p.summary || p.status || "")),
         ),
       );
   }
@@ -551,41 +568,42 @@ export default class OpenRigExplorer extends View {
     const items = [...(snap.needsYou || []).map((x) => ({ ...x, _urgent: true })), ...this.stream];
     if (items.length === 0) {
       return v_flex()
-        .p(16)
-        .gap(6)
-        .rounded(8)
+        .p(20)
+        .gap(8)
+        .rounded(10)
         .bg(t.surface)
         .border(1)
         .border_color(t.border)
-        .child(div().text_size(13).font_semibold().text_color(t.foreground).child("Feed is quiet"))
-        .child(div().text_size(12).text_color(t.muted).child("Escalations, approvals, and stream events will appear here live."));
+        .child(div().text_size(16).font_semibold().text_color(t.foreground).child("Feed is quiet"))
+        .child(div().text_size(14).text_color(t.muted).child("Escalations, approvals, and stream events will appear here live."));
     }
     return v_flex()
-      .gap(6)
+      .gap(8)
+      .child(div().text_size(18).font_semibold().text_color(t.foreground).child("Activity Feed"))
       .children(
         items.slice(0, 40).map((item, i) =>
           v_flex()
             .id(`feed-${item.id || i}`)
-            .p(10)
-            .gap(3)
-            .rounded(8)
+            .p(12)
+            .gap(4)
+            .rounded(10)
             .bg(t.surface)
             .border(1)
             .border_color(item._urgent ? t.blocked : t.border)
             .child(
               h_flex()
                 .justify_between()
-                .child(div().text_size(12).font_medium().text_color(t.foreground).child(item.title || item.summary || item.kind || "Event"))
-                .child(div().text_size(10).text_color(item._urgent ? t.blocked : t.dim).child(item.seat || item.sender || item.createdAt || "")),
+                .child(div().text_size(14).font_semibold().text_color(t.foreground).child(item.title || item.summary || item.kind || "Event"))
+                .child(div().text_size(12).text_color(item._urgent ? t.blocked : t.dim).child(item.seat || item.sender || item.createdAt || "")),
             )
             .when(Boolean(item.body || item.detail), (el) =>
-              el.child(div().text_size(11).text_color(t.muted).child(String(item.body || item.detail))),
+              el.child(div().text_size(13).text_color(t.muted).child(String(item.body || item.detail))),
             ),
         ),
       );
   }
 
-  renderSystem(t, snap, cx) {
+  renderSystem(t, snap) {
     const conn = shared("openrig.conn") || {};
     const backend = this.configData?.settings?.["terminal.backend"]?.value || "herdr-core";
     const bindings = this.providerStatus?.bindings || [];
@@ -594,45 +612,49 @@ export default class OpenRigExplorer extends View {
       h_flex()
         .justify_between()
         .gap(12)
-        .child(div().text_size(11).text_color(t.dim).child(k))
-        .child(div().text_size(11).text_color(t.foreground).truncate().child(String(v ?? "—")));
+        .py(2)
+        .child(div().text_size(13).text_color(t.dim).child(k))
+        .child(div().text_size(13).font_medium().text_color(t.foreground).truncate().child(String(v ?? "—")));
 
     return v_flex()
-      .gap(12)
+      .gap(14)
+      .child(div().text_size(18).font_semibold().text_color(t.foreground).child("System & Providers"))
       .child(
         v_flex()
-          .p(12)
-          .gap(6)
-          .rounded(8)
+          .p(16)
+          .gap(8)
+          .rounded(10)
           .bg(t.surface)
           .border(1)
           .border_color(t.border)
-          .child(div().text_size(13).font_semibold().text_color(t.foreground).child("Daemon & Backend"))
+          .child(div().text_size(15).font_semibold().text_color(t.foreground).child("Daemon & Terminal Backend"))
           .child(kv("Host", conn.machine || "local"))
           .child(kv("Endpoint", conn.baseUrl || "http://127.0.0.1:7433"))
           .child(kv("Version", this.healthData?.semver || snap.version || "—"))
           .child(kv("PID", this.healthData?.pid || conn.pid || "—"))
-          .child(kv("Terminal backend", backend))
+          .child(kv("Active backend", backend))
           .child(
             h_flex()
-              .mt(4)
-              .gap(6)
+              .mt(6)
+              .gap(8)
               .items_center()
-              .child(div().text_size(11).text_color(t.muted).child("Switch backend:"))
+              .child(div().text_size(13).text_color(t.muted).child("Seat backend:"))
               .children(
                 ["herdr-core", "tmux"].map((mode) =>
                   div()
                     .id(`sys-be-${mode}`)
-                    .px(9)
-                    .h(24)
+                    .px(12)
+                    .h(30)
                     .flex()
                     .items_center()
-                    .rounded(5)
-                    .text_size(11)
+                    .rounded(6)
+                    .text_size(13)
+                    .font_medium()
                     .bg(backend === mode ? t.selected : t.background)
                     .text_color(backend === mode ? t.foreground : t.muted)
                     .border(1)
-                    .border_color(t.border)
+                    .border_color(backend === mode ? t.accent : t.border)
+                    .hover((s) => s.bg(t.hover))
                     .on_click((_e, cx) => this.setBackend(mode, cx))
                     .child(mode),
                 ),
@@ -641,26 +663,28 @@ export default class OpenRigExplorer extends View {
       )
       .child(
         v_flex()
-          .p(12)
-          .gap(6)
-          .rounded(8)
+          .p(16)
+          .gap(8)
+          .rounded(10)
           .bg(t.surface)
           .border(1)
           .border_color(t.border)
-          .child(div().text_size(13).font_semibold().text_color(t.foreground).child(`Provider Bindings (${bindings.length})`))
+          .child(div().text_size(15).font_semibold().text_color(t.foreground).child(`Provider Bindings (${bindings.length})`))
           .when(bindings.length === 0, (el) =>
-            el.child(div().text_size(11).text_color(t.dim).child("No active provider bindings reported.")),
+            el.child(div().text_size(13).text_color(t.dim).child("No active provider bindings reported.")),
           )
           .children(
             bindings.slice(0, 16).map((b, i) =>
               h_flex()
                 .id(`pb-${i}`)
-                .p(6)
+                .p(10)
                 .justify_between()
-                .rounded(5)
+                .rounded(7)
                 .bg(t.background)
-                .child(div().text_size(11).text_color(t.foreground).child(b.seatSession || "seat"))
-                .child(div().text_size(11).text_color(t.muted).child(`${b.runtime || ""} · ${b.configured?.source || "default"}`)),
+                .border(1)
+                .border_color(t.border)
+                .child(div().text_size(13).font_medium().text_color(t.foreground).child(b.seatSession || "seat"))
+                .child(div().text_size(13).text_color(t.muted).child(`${b.runtime || ""} · ${b.configured?.source || "default"}`)),
             ),
           ),
       );
@@ -681,30 +705,31 @@ export default class OpenRigExplorer extends View {
       .bg(t.canvas)
       .child(
         v_flex()
-          .w(176)
+          .w(210)
           .h_full()
-          .p(10)
+          .p(12)
           .gap(4)
           .bg(t.chrome)
           .border_r(1)
           .border_color(t.border)
-          .child(div().px(8).py(4).text_size(10).font_semibold().text_color(t.dim).child("EXPLORER"))
+          .child(div().px(10).py(6).text_size(11).font_semibold().text_color(t.dim).child("EXPLORER"))
           .children(
             SECTIONS.map((s) =>
-              div()
+              h_flex()
                 .id(`exp-nav-${s.id}`)
-                .px(10)
-                .h(30)
-                .flex()
+                .px(12)
+                .h(36)
+                .gap(10)
                 .items_center()
-                .rounded(6)
-                .text_size(12)
+                .rounded(8)
+                .text_size(14)
                 .font_medium()
                 .bg(this.section === s.id ? t.selected : t.chrome)
                 .text_color(this.section === s.id ? t.foreground : t.muted)
-                .hover((st) => st.bg(this.section === s.id ? t.selected : t.hover))
+                .hover((st) => st.bg(this.section === s.id ? t.selected : t.hover).text_color(t.foreground))
                 .on_click((_e, cx) => this.loadSection(s.id, cx))
-                .child(s.label),
+                .child(div().text_size(14).child(s.icon))
+                .child(div().child(s.label)),
             ),
           ),
       )
@@ -714,18 +739,18 @@ export default class OpenRigExplorer extends View {
           .flex_1()
           .h_full()
           .overflow_y_scrollbar()
-          .p(14)
-          .gap(10)
+          .p(18)
+          .gap(12)
           .child(
             this.section === "topology"
               ? this.renderTopology(t, snap)
               : this.section === "specs"
-                ? this.renderSpecs(t, cx)
+                ? this.renderSpecs(t)
                 : this.section === "projects"
                   ? this.renderProjects(t)
                   : this.section === "feed"
                     ? this.renderFeed(t, snap)
-                    : this.renderSystem(t, snap, cx),
+                    : this.renderSystem(t, snap),
           ),
       );
   }

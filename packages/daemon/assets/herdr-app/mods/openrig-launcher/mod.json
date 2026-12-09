@@ -1,6 +1,6 @@
 {
   "place": "none",
-  "overlay": { "width": 520, "height": 420 },
+  "overlay": { "width": 580, "height": 480 },
   "palette": [
     {
       "title": "OpenRig: Launch rig…",

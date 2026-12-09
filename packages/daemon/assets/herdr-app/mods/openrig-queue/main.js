@@ -1,6 +1,4 @@
 // OpenRig Queue & Rig Chatroom drawer tab.
-// Lists active queue items, lets the operator create a new task (`POST /api/queue/create`),
-// and shows the active rig's chatroom with inline send (`POST /api/rigs/:rigId/chat/send`).
 import { View, div } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { checking, exec, notify, setShared, shared, theme } from "herdr";
@@ -121,15 +119,16 @@ export default class OpenRigQueue extends View {
     const toggle = (key, label) =>
       div()
         .id(`qsub-${key}`)
-        .px(10)
-        .h(24)
+        .px(12)
+        .h(30)
         .flex()
         .items_center()
-        .rounded(6)
-        .text_size(11)
+        .rounded(7)
+        .text_size(13)
         .font_medium()
         .bg(this.subtab === key ? t.selected : t.chrome)
         .text_color(this.subtab === key ? t.foreground : t.muted)
+        .hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => {
           this.subtab = key;
           if (key === "chat") this.loadChat(cx);
@@ -141,8 +140,8 @@ export default class OpenRigQueue extends View {
       .id("openrig-queue-root")
       .size_full()
       .bg(t.surface)
-      .p(10)
-      .gap(8)
+      .p(14)
+      .gap(10)
       .child(
         h_flex()
           .gap(6)
@@ -154,31 +153,32 @@ export default class OpenRigQueue extends View {
         el
           .child(
             h_flex()
-              .gap(6)
+              .gap(8)
               .child(
                 Input.new(this.taskTitle)
                   .flex_1()
-                  .px(8)
-                  .py(5)
-                  .rounded(6)
+                  .px(10)
+                  .py(7)
+                  .rounded(7)
                   .bg(t.background)
                   .border(1)
                   .border_color(t.input || t.border)
                   .text_color(t.foreground)
-                  .text_size(12),
+                  .text_size(14),
               )
               .child(
                 div()
                   .id("queue-add-btn")
-                  .px(10)
-                  .h(28)
+                  .px(14)
+                  .h(34)
                   .flex()
                   .items_center()
-                  .rounded(6)
+                  .rounded(7)
                   .bg(t.solid)
                   .text_color(t.solid_foreground)
-                  .text_size(11)
+                  .text_size(13)
                   .font_semibold()
+                  .hover((s) => s.bg(t.accent))
                   .on_click((_e, cx) => this.createTask(cx))
                   .child("Add"),
               ),
@@ -188,17 +188,17 @@ export default class OpenRigQueue extends View {
               .id("queue-list-scroll")
               .flex_1()
               .overflow_y_scrollbar()
-              .gap(6)
+              .gap(8)
               .when(queue.length === 0, (empty) =>
-                empty.child(div().p(8).text_size(12).text_color(t.dim).child("Queue is empty.")),
+                empty.child(div().p(10).text_size(14).text_color(t.dim).child("Queue is empty.")),
               )
               .children(
                 queue.slice(0, 30).map((q, i) =>
                   v_flex()
                     .id(`qitem-${q.id || i}`)
-                    .p(8)
-                    .gap(3)
-                    .rounded(6)
+                    .p(10)
+                    .gap(4)
+                    .rounded(8)
                     .bg(t.background)
                     .border(1)
                     .border_color(t.border)
@@ -206,11 +206,12 @@ export default class OpenRigQueue extends View {
                       h_flex()
                         .items_center()
                         .justify_between()
-                        .child(div().text_size(12).font_medium().text_color(t.foreground).truncate().child(q.title || q.subject || q.id || "Item"))
-                        .child(div().px(5).py(1).rounded(4).bg(t.raised).text_size(10).text_color(t.muted).child(String(q.status || "open"))),
+                        .gap(6)
+                        .child(div().text_size(14).font_medium().text_color(t.foreground).truncate().child(q.title || q.subject || q.id || "Item"))
+                        .child(div().px(6).py(2).rounded(5).bg(t.raised).text_size(11).text_color(t.muted).child(String(q.status || "open"))),
                     )
                     .when(Boolean(q.to || q.assignee), (sub) =>
-                      sub.child(div().text_size(11).text_color(t.dim).truncate().child(`→ ${q.to || q.assignee}`)),
+                      sub.child(div().text_size(12).text_color(t.dim).truncate().child(`→ ${q.to || q.assignee}`)),
                     ),
                 ),
               ),
@@ -223,52 +224,53 @@ export default class OpenRigQueue extends View {
               .id("chat-list-scroll")
               .flex_1()
               .overflow_y_scrollbar()
-              .gap(6)
+              .gap(8)
               .when(this.chatMessages.length === 0, (empty) =>
-                empty.child(div().p(8).text_size(12).text_color(t.dim).child("No chatroom messages yet.")),
+                empty.child(div().p(10).text_size(14).text_color(t.dim).child("No chatroom messages yet.")),
               )
               .children(
                 this.chatMessages.map((m, i) =>
                   v_flex()
                     .id(`chat-${m.id || i}`)
-                    .p(8)
-                    .gap(2)
-                    .rounded(6)
+                    .p(10)
+                    .gap(3)
+                    .rounded(8)
                     .bg(t.background)
                     .border(1)
                     .border_color(t.border)
-                    .child(div().text_size(10).font_semibold().text_color(t.accent).child(m.sender || m.from || "agent"))
-                    .child(div().text_size(12).text_color(t.foreground).child(m.body || m.text || m.message || "")),
+                    .child(div().text_size(12).font_semibold().text_color(t.accent).child(m.sender || m.from || "agent"))
+                    .child(div().text_size(14).text_color(t.foreground).child(m.body || m.text || m.message || "")),
                 ),
               ),
           )
           .child(
             h_flex()
-              .gap(6)
+              .gap(8)
               .child(
                 Input.new(this.chatInput)
                   .flex_1()
-                  .px(8)
-                  .py(5)
-                  .rounded(6)
+                  .px(10)
+                  .py(7)
+                  .rounded(7)
                   .bg(t.background)
                   .border(1)
                   .border_color(t.input || t.border)
                   .text_color(t.foreground)
-                  .text_size(12),
+                  .text_size(14),
               )
               .child(
                 div()
                   .id("chat-send-btn")
-                  .px(10)
-                  .h(28)
+                  .px(14)
+                  .h(34)
                   .flex()
                   .items_center()
-                  .rounded(6)
+                  .rounded(7)
                   .bg(t.solid)
                   .text_color(t.solid_foreground)
-                  .text_size(11)
+                  .text_size(13)
                   .font_semibold()
+                  .hover((s) => s.bg(t.accent))
                   .on_click((_e, cx) => this.sendChat(cx))
                   .child("Send"),
               ),

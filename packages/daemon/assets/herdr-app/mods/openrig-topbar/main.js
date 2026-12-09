@@ -1,7 +1,7 @@
 // OpenRig Mission Control top bar & single daemon polling hub.
 // Polls the selected local or remote OpenRig daemon, publishes `openrig.state`
 // and `openrig.conn` to shared state, drives Dock badge / window title / alerts,
-// and lets the operator switch stage views, machines, or open the launcher.
+// and provides crisp top-level navigation across Pulse, Explorer, Active Seat, and Terminals.
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import {
@@ -38,6 +38,7 @@ export default class OpenRigTopbar extends View {
   init(_props, cx) {
     this.polling = false;
     this.wasHidden = false;
+    this.userChoseMachine = false;
     this.lastAlertIds = new Set();
     this.lastBadge = null;
     this.lastTitle = null;
@@ -79,8 +80,6 @@ export default class OpenRigTopbar extends View {
         let activeMachine = machine;
         let conn = await discoverConnection(activeMachine, overrideUrl);
         let snap = await fetchMissionSnapshot(conn);
-        // If local daemon isn't running and no host was explicitly chosen yet, auto-discover
-        // any connected remote herdr-core machine running an OpenRig daemon (e.g. ai-dev).
         if (!snap.connected && !activeMachine && !overrideUrl && !this.userChoseMachine) {
           const remotes = (machines() || []).filter((m) => m && m.name && m.layout !== "unavailable");
           for (const rem of remotes) {
@@ -188,23 +187,27 @@ export default class OpenRigTopbar extends View {
     }
 
     const t = theme();
+    const opts = layoutOptions();
+    const hideLegacyTui = opts.hide_legacy_tui_seat !== false;
     const snap = shared("openrig.state") || {};
     const connected = Boolean(snap.connected);
     const needsCount = snap.attentionCount || (snap.needsYou || []).length || 0;
-    const seatCount = (snap.seats || []).length;
-    const liveSeats = (snap.seats || []).filter((s) => s.alive).length;
+    const visibleSeats = (snap.seats || []).filter((s) => !(hideLegacyTui && s.logicalId === "operator.human" && s.runtime === "terminal"));
+    const seatCount = visibleSeats.length;
+    const liveSeats = visibleSeats.filter((s) => s.alive).length;
     const machine = this.selectedMachine();
-    const stageActive = findNode(layout(), "openrig-stage")?.active || "openrig-pulse";
-    const dockedHeader = findNode(layout(), "openrig-seat-stage-header");
-    const dockedBody = findNode(layout(), "openrig-seat-stage-body");
+    const tree = layout();
+    const stageActive = findNode(tree, "openrig-stage")?.active || "openrig-pulse";
+    const drawerHidden = Boolean(findNode(tree, "openrig-drawer")?.hidden);
+    const dockedHeader = findNode(tree, "openrig-seat-stage-header");
+    const dockedBody = findNode(tree, "openrig-seat-stage-body");
     const dockedTerm = dockedBody?.content?.terminal || null;
     const dockedTitle = dockedHeader?.content?.props?.title || null;
 
-    // Never leave a dead terminal referenced in the docked main stage.
     if (!checking() && dockedTerm) {
       const liveSet = new Set((terminals() || []).filter((tm) => tm?.state === "live").map((tm) => tm.address));
       if (liveSet.size > 0 && !liveSet.has(dockedTerm)) {
-        const cloned = JSON.parse(JSON.stringify(layout()));
+        const cloned = JSON.parse(JSON.stringify(tree));
         const hdr = findNode(cloned, "openrig-seat-stage-header");
         const body = findNode(cloned, "openrig-seat-stage-body");
         if (hdr) hdr.content = { mod: "openrig-seat-header", props: { docked: true } };
@@ -213,27 +216,27 @@ export default class OpenRigTopbar extends View {
       }
     }
 
-    const pill = (id, label, active, onClick) =>
+    const navPill = (id, label, active, onClick) =>
       div()
         .id(id)
-        .px(10)
-        .h(24)
+        .px(12)
+        .h(30)
         .flex()
         .items_center()
-        .rounded(6)
-        .text_size(12)
+        .rounded(7)
+        .text_size(14)
         .font_medium()
         .bg(active ? t.selected : t.chrome)
         .text_color(active ? t.foreground : t.muted)
-        .hover((s) => s.bg(t.hover))
+        .hover((s) => s.bg(active ? t.selected : t.hover).text_color(t.foreground))
         .on_click(onClick)
         .child(label);
 
     return h_flex()
       .id("openrig-topbar-root")
       .size_full()
-      .px(12)
-      .gap(8)
+      .px(14)
+      .gap(10)
       .items_center()
       .justify_between()
       .bg(t.chrome)
@@ -241,83 +244,86 @@ export default class OpenRigTopbar extends View {
       .border_color(t.border)
       .child(
         h_flex()
-          .gap(8)
+          .gap(10)
           .items_center()
           .child(
             div()
               .id("openrig-brand")
-              .px(8)
-              .h(24)
+              .px(10)
+              .h(30)
               .flex()
               .items_center()
-              .gap(6)
-              .rounded(6)
+              .gap(8)
+              .rounded(7)
               .bg(t.raised)
+              .hover((s) => s.bg(t.hover))
               .on_click(() => {
-                if (!connected) openOverlay({ mod: "openrig-crash-cart", kind: "dialog", width: 460, height: 280 });
+                if (!connected) openOverlay({ mod: "openrig-crash-cart", kind: "dialog", width: 520, height: 320 });
+                else run("layout.select", { stack: "openrig-stage", child: "openrig-pulse" });
               })
+              .child(div().w(9).h(9).rounded(5).bg(connected ? t.done : t.blocked))
+              .child(div().text_size(14).font_semibold().text_color(t.foreground).child("OpenRig")),
+          )
+          .child(
+            h_flex()
+              .p(2)
+              .gap(3)
+              .rounded(8)
+              .bg(t.background)
+              .border(1)
+              .border_color(t.border)
               .child(
-                div()
-                  .w(8)
-                  .h(8)
-                  .rounded(4)
-                  .bg(connected ? t.done : t.blocked),
+                navPill("stage-pulse", "Pulse", stageActive === "openrig-pulse", () =>
+                  run("layout.select", { stack: "openrig-stage", child: "openrig-pulse" }),
+                ),
               )
               .child(
-                div()
-                  .text_size(12)
-                  .font_semibold()
-                  .text_color(t.foreground)
-                  .child("OpenRig"),
+                navPill("stage-explorer", "Explorer", stageActive === "openrig-explorer", () =>
+                  run("layout.select", { stack: "openrig-stage", child: "openrig-explorer" }),
+                ),
+              )
+              .when(Boolean(dockedTerm), (el) =>
+                el.child(
+                  navPill("stage-seat", dockedTitle || "Seat", stageActive === "openrig-seat-view", () => {
+                    run("layout.select", { stack: "openrig-stage", child: "openrig-seat-view" });
+                    run("pane.focus", { terminal: dockedTerm });
+                  }),
+                ),
+              )
+              .child(
+                navPill("stage-tabs", "Terminals", stageActive === "openrig-tabs", () =>
+                  run("layout.select", { stack: "openrig-stage", child: "openrig-tabs" }),
+                ),
               ),
           )
           .child(
-            pill("stage-pulse", "Pulse", stageActive === "openrig-pulse", () =>
-              run("layout.select", { stack: "openrig-stage", child: "openrig-pulse" }),
-            ),
-          )
-          .child(
-            pill("stage-explorer", "Explorer", stageActive === "openrig-explorer", () =>
-              run("layout.select", { stack: "openrig-stage", child: "openrig-explorer" }),
-            ),
-          )
-          .when(Boolean(dockedTerm), (el) =>
-            el.child(
-              pill("stage-seat", dockedTitle || "Seat", stageActive === "openrig-seat-view", () => {
-                run("layout.select", { stack: "openrig-stage", child: "openrig-seat-view" });
-                run("pane.focus", { terminal: dockedTerm });
-              }),
-            ),
-          )
-          .child(
-            pill("stage-tabs", "Terminals", stageActive === "openrig-tabs", () =>
-              run("layout.select", { stack: "openrig-stage", child: "openrig-tabs" }),
-            ),
-          )
-          .child(
             div()
-              .text_size(11)
-              .text_color(t.dim)
-              .child(connected ? `${liveSeats}/${seatCount} live` : "offline"),
+              .px(8)
+              .py(3)
+              .rounded(6)
+              .bg(t.background)
+              .text_size(12)
+              .text_color(connected ? t.muted : t.blocked)
+              .child(connected ? `${liveSeats}/${seatCount} agents live` : "daemon offline"),
           ),
       )
       .child(
         h_flex()
-          .gap(6)
+          .gap(8)
           .items_center()
           .when(needsCount > 0, (el) =>
             el.child(
               div()
                 .id("topbar-needs-you")
-                .px(8)
-                .h(24)
+                .px(10)
+                .h(30)
                 .flex()
                 .items_center()
-                .gap(5)
-                .rounded(6)
+                .gap(6)
+                .rounded(7)
                 .bg(t.blocked)
                 .text_color(t.solid_foreground || t.foreground)
-                .text_size(11)
+                .text_size(13)
                 .font_semibold()
                 .on_click(() => {
                   run("layout.show", { id: "openrig-drawer" });
@@ -330,44 +336,69 @@ export default class OpenRigTopbar extends View {
             el.child(
               div()
                 .id("topbar-crash-cart")
-                .px(8)
-                .h(24)
+                .px(10)
+                .h(30)
                 .flex()
                 .items_center()
-                .rounded(6)
+                .rounded(7)
                 .bg(t.blocked)
                 .text_color(t.solid_foreground || t.foreground)
-                .text_size(11)
+                .text_size(13)
                 .font_semibold()
-                .on_click(() => openOverlay({ mod: "openrig-crash-cart", kind: "dialog", width: 460, height: 280 }))
+                .on_click(() => openOverlay({ mod: "openrig-crash-cart", kind: "dialog", width: 520, height: 320 }))
                 .child("Recover daemon"),
             ),
           )
           .child(
-            pill("topbar-machine", machine ? `host: ${machine}` : "host: local", false, (_e, cx) =>
-              this.cycleMachine(cx),
-            ),
+            div()
+              .id("topbar-machine")
+              .px(10)
+              .h(30)
+              .flex()
+              .items_center()
+              .rounded(7)
+              .bg(t.background)
+              .border(1)
+              .border_color(t.border)
+              .text_size(13)
+              .text_color(t.muted)
+              .hover((s) => s.bg(t.hover).text_color(t.foreground))
+              .on_click((_e, cx) => this.cycleMachine(cx))
+              .child(machine ? `host · ${machine}` : "host · local"),
           )
           .child(
             div()
               .id("topbar-launch")
-              .px(10)
-              .h(24)
+              .px(12)
+              .h(30)
               .flex()
               .items_center()
-              .rounded(6)
-              .text_size(12)
-              .font_medium()
+              .rounded(7)
+              .text_size(13)
+              .font_semibold()
               .bg(t.solid)
               .text_color(t.solid_foreground)
               .hover((s) => s.bg(t.accent))
-              .on_click(() => openOverlay({ mod: "openrig-launcher", kind: "dialog", width: 520, height: 420 }))
-              .child("+ Rig"),
+              .on_click(() => openOverlay({ mod: "openrig-launcher", kind: "dialog", width: 580, height: 480 }))
+              .child("+ New Rig"),
           )
           .child(
-            pill("topbar-drawer-toggle", "Drawer", false, () =>
-              run("layout.toggle", { id: "openrig-drawer" }),
-            ),
+            div()
+              .id("topbar-drawer-toggle")
+              .px(10)
+              .h(30)
+              .flex()
+              .items_center()
+              .rounded(7)
+              .text_size(13)
+              .font_medium()
+              .bg(drawerHidden ? t.chrome : t.selected)
+              .text_color(drawerHidden ? t.muted : t.foreground)
+              .border(1)
+              .border_color(t.border)
+              .hover((s) => s.bg(t.hover).text_color(t.foreground))
+              .on_click(() => run("layout.toggle", { id: "openrig-drawer" }))
+              .child(drawerHidden ? "Show Drawer" : "Drawer"),
           ),
       );
   }

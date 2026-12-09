@@ -1,6 +1,4 @@
-// OpenRig Rig Launcher modal dialog: browse installed RigSpecs, pick a project
-// folder with `pickFolder()`, choose a runtime override (default, antigravity,
-// claude, codex, pi), and launch via `POST /api/up`.
+// OpenRig Rig Launcher modal dialog.
 import { View, div } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, exec, notify, pickFolder, props, setShared, shared, theme } from "herdr";
@@ -89,10 +87,11 @@ export default class OpenRigLauncher extends View {
     cx.notify();
     const rigName = String(this.nameInput.value() || "").trim();
     const overlayId = (props() || {}).overlay;
+    const specObj = this.specs.find((s) => (s.id || s.name) === this.selectedSpec);
     cx.spawn(async (cx) => {
       try {
         const res = await daemonCall("POST", "/api/up", {
-          spec: this.selectedSpec,
+          spec: specObj?.name || this.selectedSpec,
           ...(rigName ? { name: rigName } : {}),
           ...(this.folder ? { cwd: this.folder } : {}),
           ...(this.runtimeOverride ? { runtime: this.runtimeOverride } : {}),
@@ -100,7 +99,7 @@ export default class OpenRigLauncher extends View {
         if (!res.ok) {
           this.error = res.error || "Launch failed";
         } else {
-          notify({ title: "Rig launched", body: rigName || this.selectedSpec, level: "success" });
+          notify({ title: "Rig launched", body: rigName || specObj?.name || this.selectedSpec, level: "success" });
           setShared("openrig.refresh", Date.now());
           if (overlayId) closeOverlay(overlayId);
         }
@@ -119,22 +118,26 @@ export default class OpenRigLauncher extends View {
       .id("openrig-launcher-root")
       .size_full()
       .bg(t.popover || t.surface)
-      .p(16)
-      .gap(12)
+      .p(20)
+      .gap(14)
       .child(
         h_flex()
           .items_center()
           .justify_between()
-          .child(div().text_size(15).font_semibold().text_color(t.foreground).child("Launch OpenRig"))
+          .child(div().text_size(18).font_semibold().text_color(t.foreground).child("Launch OpenRig"))
           .when(Boolean(overlayId), (el) =>
             el.child(
               div()
                 .id("launcher-close")
-                .px(6)
-                .py(2)
-                .rounded(4)
+                .w(28)
+                .h(28)
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(6)
+                .text_size(16)
                 .text_color(t.dim)
-                .hover((s) => s.bg(t.hover))
+                .hover((s) => s.bg(t.hover).text_color(t.foreground))
                 .on_click(() => closeOverlay(overlayId))
                 .child("×"),
             ),
@@ -142,21 +145,21 @@ export default class OpenRigLauncher extends View {
       )
       .child(
         v_flex()
-          .gap(4)
-          .child(div().text_size(11).font_semibold().text_color(t.muted).child("RigSpec"))
+          .gap(6)
+          .child(div().text_size(12).font_semibold().text_color(t.muted).child("RIG SPEC"))
           .child(
             v_flex()
               .id("launcher-specs")
-              .h(120)
+              .h(150)
               .overflow_y_scrollbar()
-              .p(4)
-              .gap(3)
-              .rounded(6)
+              .p(6)
+              .gap(4)
+              .rounded(8)
               .bg(t.background)
               .border(1)
               .border_color(t.border)
               .when(this.specs.length === 0, (el) =>
-                el.child(div().p(8).text_size(12).text_color(t.dim).child("Loading specs…")),
+                el.child(div().p(10).text_size(14).text_color(t.dim).child("Loading specs…")),
               )
               .children(
                 this.specs.map((sp) => {
@@ -164,78 +167,82 @@ export default class OpenRigLauncher extends View {
                   const active = this.selectedSpec === id;
                   return h_flex()
                     .id(`spec-${id}`)
-                    .px(8)
-                    .h(26)
+                    .px(10)
+                    .h(32)
                     .items_center()
                     .justify_between()
-                    .rounded(5)
+                    .rounded(6)
                     .bg(active ? t.selected : t.background)
                     .hover((s) => s.bg(active ? t.selected : t.hover))
                     .on_click((_e, cx) => {
                       this.selectedSpec = id;
                       cx.notify();
                     })
-                    .child(div().text_size(12).text_color(t.foreground).truncate().child(sp.name || id))
-                    .child(div().text_size(10).text_color(t.dim).child(sp.source || "spec"));
+                    .child(div().text_size(14).font_medium().text_color(t.foreground).truncate().child(sp.name || id))
+                    .child(div().text_size(12).text_color(t.dim).child(sp.sourceType || sp.source || "spec"));
                 }),
               ),
           ),
       )
       .child(
         h_flex()
-          .gap(8)
+          .gap(10)
           .items_center()
           .child(
             Input.new(this.nameInput)
               .flex_1()
-              .px(8)
-              .py(5)
-              .rounded(6)
+              .px(10)
+              .py(7)
+              .rounded(7)
               .bg(t.background)
               .border(1)
               .border_color(t.input || t.border)
               .text_color(t.foreground)
-              .text_size(12),
+              .text_size(14),
           )
           .child(
             div()
               .id("launcher-pick-folder")
-              .px(10)
-              .h(28)
+              .px(12)
+              .h(34)
               .flex()
               .items_center()
-              .rounded(6)
+              .rounded(7)
               .bg(t.raised)
               .text_color(t.foreground)
-              .text_size(11)
+              .text_size(13)
+              .font_medium()
+              .hover((s) => s.bg(t.hover))
               .on_click((_e, cx) => this.chooseFolder(cx))
               .child(this.folder ? "Folder ✓" : "Pick folder…"),
           ),
       )
       .when(Boolean(this.folder), (el) =>
-        el.child(div().text_size(11).text_color(t.dim).truncate().child(this.folder)),
+        el.child(div().text_size(12).text_color(t.dim).truncate().child(this.folder)),
       )
       .child(
         v_flex()
-          .gap(5)
-          .child(div().text_size(11).font_semibold().text_color(t.muted).child("Runtime override"))
+          .gap(6)
+          .child(div().text_size(12).font_semibold().text_color(t.muted).child("RUNTIME OVERRIDE"))
           .child(
             h_flex()
-              .gap(5)
+              .gap(6)
               .children(
                 RUNTIME_CHOICES.map((rt) =>
                   div()
                     .id(`lrt-${rt || "default"}`)
-                    .px(9)
-                    .h(24)
+                    .px(11)
+                    .h(30)
                     .flex()
                     .items_center()
                     .rounded(6)
-                    .text_size(11)
+                    .text_size(13)
+                    .font_medium()
                     .bg(this.runtimeOverride === rt ? t.selected : t.background)
                     .text_color(this.runtimeOverride === rt ? t.foreground : t.muted)
                     .border(1)
-                    .border_color(t.border)
+                    .border_color(this.runtimeOverride === rt ? t.accent : t.border)
+                    .hover((s) => s.bg(t.hover))
                     .on_click((_e, cx) => {
                       this.runtimeOverride = rt;
                       cx.notify();
@@ -246,27 +253,28 @@ export default class OpenRigLauncher extends View {
           ),
       )
       .when(Boolean(this.error), (el) =>
-        el.child(div().text_size(11).text_color(t.blocked).child(this.error)),
+        el.child(div().text_size(13).text_color(t.blocked).child(this.error)),
       )
       .child(
         h_flex()
-          .mt(4)
+          .mt(6)
           .justify_end()
           .gap(8)
           .child(
             div()
               .id("launcher-submit")
-              .px(14)
-              .h(30)
+              .px(16)
+              .h(36)
               .flex()
               .items_center()
-              .rounded(6)
+              .rounded(7)
               .bg(t.solid)
               .text_color(t.solid_foreground)
-              .text_size(12)
+              .text_size(14)
               .font_semibold()
+              .hover((s) => s.bg(t.accent))
               .on_click((_e, cx) => this.launch(cx))
-              .child(this.launching ? "Launching…" : "Launch"),
+              .child(this.launching ? "Launching…" : "Launch Rig"),
           ),
       );
   }

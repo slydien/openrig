@@ -1,11 +1,20 @@
-// OpenRig Seat Inspector: shows selected seat metadata, runtime/model switcher
-// (including Antigravity CLI), live herdr-core terminal tail, and seat controls
-// (Pop Out, Interrupt, Handover, Restart).
+// OpenRig Seat Inspector: spacious seat detail card, runtime switcher
+// (Antigravity / Claude / Codex / Pi), live terminal tail, and seat controls.
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, exec, notify, openOverlay, run, setShared, shared, terminalRows, theme } from "herdr";
+import { checking, exec, layout, notify, openOverlay, run, setShared, shared, terminalRows, theme } from "herdr";
 
 const RUNTIMES = ["antigravity", "claude", "codex", "pi"];
+
+function findNode(node, id) {
+  if (!node || typeof node !== "object") return null;
+  if (node.id === id) return node;
+  for (const child of node.children || []) {
+    const hit = findNode(child, id);
+    if (hit) return hit;
+  }
+  return null;
+}
 
 async function daemonCall(method, path, body) {
   const conn = shared("openrig.conn") || { baseUrl: "http://127.0.0.1:7433", token: null, machine: null };
@@ -58,20 +67,44 @@ export default class OpenRigInspector extends View {
     });
   }
 
+  openInStage(seat) {
+    if (!seat?.herdrAddress) return;
+    const tree = layout();
+    const cloned = tree ? JSON.parse(JSON.stringify(tree)) : null;
+    const hdr = cloned ? findNode(cloned, "openrig-seat-stage-header") : null;
+    const body = cloned ? findNode(cloned, "openrig-seat-stage-body") : null;
+    if (hdr && body) {
+      hdr.content = {
+        mod: "openrig-seat-header",
+        props: {
+          docked: true,
+          seat: seat.sessionName,
+          title: `${seat.logicalId} · ${seat.rigName}`,
+          runtime: seat.runtime,
+          terminal: seat.herdrAddress,
+        },
+      };
+      body.content = { terminal: seat.herdrAddress };
+      run("layout.set", { layout: cloned });
+      run("layout.select", { stack: "openrig-stage", child: "openrig-seat-view" });
+      run("pane.focus", { terminal: seat.herdrAddress });
+    }
+  }
+
   popOut(seat) {
     if (!seat?.herdrAddress) return;
     openOverlay({
       kind: "window",
       key: `openrig-seat-${seat.sessionName}`,
-      width: 780,
-      height: 520,
+      width: 820,
+      height: 540,
       layout: {
         type: "column",
         children: [
           {
             id: `hdr-${seat.sessionName}`,
             type: "block",
-            size: { px: 32 },
+            size: { px: 40 },
             content: {
               mod: "openrig-seat-header",
               props: {
@@ -105,11 +138,10 @@ export default class OpenRigInspector extends View {
         .id("openrig-inspector-empty")
         .size_full()
         .bg(t.surface)
-        .p(16)
-        .child(div().text_size(12).text_color(t.dim).child("Select a seat in the Fleet sidebar to inspect it."));
+        .p(20)
+        .child(div().text_size(14).text_color(t.dim).child("Select a seat in the Fleet sidebar to inspect it."));
     }
 
-    // Best-effort tail of attached herdr-core terminal rows (zero polling cost).
     let tailLines = [];
     if (!checking() && seat.herdrAddress) {
       const snapRows = terminalRows(seat.herdrAddress, 0, 128);
@@ -124,21 +156,22 @@ export default class OpenRigInspector extends View {
     const row = (k, v) =>
       h_flex()
         .justify_between()
-        .gap(8)
-        .child(div().text_size(11).text_color(t.dim).child(k))
-        .child(div().text_size(11).text_color(t.foreground).truncate().child(String(v ?? "—")));
+        .gap(10)
+        .py(2)
+        .child(div().text_size(13).text_color(t.dim).child(k))
+        .child(div().text_size(13).font_medium().text_color(t.foreground).truncate().child(String(v ?? "—")));
 
     const btn = (id, label, bg, fg, onClick) =>
       div()
         .id(id)
-        .px(10)
-        .h(26)
+        .px(11)
+        .h(30)
         .flex()
         .items_center()
-        .rounded(6)
+        .rounded(7)
         .bg(bg)
         .text_color(fg)
-        .text_size(11)
+        .text_size(13)
         .font_medium()
         .hover((s) => s.bg(t.hover))
         .on_click(onClick)
@@ -149,19 +182,19 @@ export default class OpenRigInspector extends View {
       .size_full()
       .bg(t.surface)
       .overflow_y_scrollbar()
-      .p(12)
-      .gap(10)
+      .p(16)
+      .gap(14)
       .child(
         v_flex()
-          .gap(2)
-          .child(div().text_size(14).font_semibold().text_color(t.foreground).child(seat.logicalId))
-          .child(div().text_size(11).text_color(t.muted).child(seat.sessionName)),
+          .gap(3)
+          .child(div().text_size(17).font_semibold().text_color(t.foreground).child(seat.logicalId))
+          .child(div().text_size(13).text_color(t.muted).child(seat.sessionName)),
       )
       .child(
         v_flex()
-          .p(10)
-          .gap(5)
-          .rounded(8)
+          .p(12)
+          .gap(4)
+          .rounded(10)
           .bg(t.background)
           .border(1)
           .border_color(t.border)
@@ -174,49 +207,59 @@ export default class OpenRigInspector extends View {
           .child(row("Context", typeof seat.contextPercent === "number" ? `${Math.round(seat.contextPercent)}%` : "—")),
       )
       .child(
-        h_flex()
-          .gap(6)
+        v_flex()
+          .gap(8)
           .when(Boolean(seat.herdrAddress), (el) =>
-            el
-              .child(btn("insp-popout", "Pop out", t.solid, t.solid_foreground, () => this.popOut(seat)))
+            el.child(
+              h_flex()
+                .gap(8)
+                .child(btn("insp-stage", "Open in Stage", t.solid, t.solid_foreground, () => this.openInStage(seat)))
+                .child(btn("insp-popout", "Pop out", t.raised, t.foreground, () => this.popOut(seat)))
+                .child(
+                  btn("insp-interrupt", "Interrupt", t.raised, t.foreground, () =>
+                    run("terminal.send_key", { keys: "ctrl-c", terminal: seat.herdrAddress }),
+                  ),
+                ),
+            ),
+          )
+          .child(
+            h_flex()
+              .gap(8)
               .child(
-                btn("insp-interrupt", "Interrupt", t.raised, t.foreground, () =>
-                  run("terminal.send_key", { keys: "ctrl-c", terminal: seat.herdrAddress }),
+                btn("insp-handover", this.busy === "Handover" ? "…" : "Handover", t.raised, t.foreground, (_e, cx) =>
+                  this.runSeatAction(seat, "Handover", `/api/seat/handover/${encodeURIComponent(seat.sessionName)}`, {}, cx),
+                ),
+              )
+              .child(
+                btn("insp-restart", this.busy === "Restart" ? "…" : "Restart", t.raised, t.foreground, (_e, cx) =>
+                  this.runSeatAction(seat, "Restart", `/api/seat/restart/${encodeURIComponent(seat.sessionName)}`, {}, cx),
                 ),
               ),
-          )
-          .child(
-            btn("insp-handover", this.busy === "Handover" ? "…" : "Handover", t.raised, t.foreground, (_e, cx) =>
-              this.runSeatAction(seat, "Handover", `/api/seat/handover/${encodeURIComponent(seat.sessionName)}`, {}, cx),
-            ),
-          )
-          .child(
-            btn("insp-restart", this.busy === "Restart" ? "…" : "Restart", t.raised, t.foreground, (_e, cx) =>
-              this.runSeatAction(seat, "Restart", `/api/seat/restart/${encodeURIComponent(seat.sessionName)}`, {}, cx),
-            ),
           ),
       )
       .child(
         v_flex()
-          .gap(6)
-          .child(div().text_size(11).font_semibold().text_color(t.muted).child("Switch runtime"))
+          .gap(8)
+          .child(div().text_size(12).font_semibold().text_color(t.muted).child("SWITCH RUNTIME"))
           .child(
             h_flex()
-              .gap(5)
+              .gap(6)
               .children(
                 RUNTIMES.map((rt) =>
                   div()
                     .id(`rt-${rt}`)
-                    .px(8)
-                    .h(24)
+                    .px(10)
+                    .h(28)
                     .flex()
                     .items_center()
                     .rounded(6)
-                    .text_size(11)
-                    .bg(seat.runtime === rt ? t.selected : t.background)
-                    .text_color(seat.runtime === rt ? t.foreground : t.muted)
+                    .text_size(13)
+                    .font_medium()
+                    .bg(seat.runtime === rt || (rt === "claude" && seat.runtime === "claude-code") ? t.selected : t.background)
+                    .text_color(seat.runtime === rt || (rt === "claude" && seat.runtime === "claude-code") ? t.foreground : t.muted)
                     .border(1)
                     .border_color(t.border)
+                    .hover((s) => s.bg(t.hover))
                     .on_click((_e, cx) =>
                       this.runSeatAction(seat, `Switch to ${rt}`, `/api/seat/set-runtime/${encodeURIComponent(seat.sessionName)}`, { runtime: rt }, cx),
                     )
@@ -228,14 +271,14 @@ export default class OpenRigInspector extends View {
       .when(tailLines.length > 0, (el) =>
         el.child(
           v_flex()
-            .p(8)
-            .gap(2)
-            .rounded(8)
+            .p(12)
+            .gap(3)
+            .rounded(10)
             .bg(t.background)
             .border(1)
             .border_color(t.border)
-            .child(div().text_size(10).font_semibold().text_color(t.dim).child("TERMINAL TAIL"))
-            .children(tailLines.map((line) => div().text_size(11).text_color(t.muted).truncate().child(line))),
+            .child(div().text_size(11).font_semibold().text_color(t.dim).child("TERMINAL TAIL"))
+            .children(tailLines.map((line) => div().text_size(12).text_color(t.muted).truncate().child(line))),
         ),
       );
   }

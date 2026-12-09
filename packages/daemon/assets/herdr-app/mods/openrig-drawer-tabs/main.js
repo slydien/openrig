@@ -1,5 +1,4 @@
 // Header strip for the OpenRig right-hand Mission Control drawer stack.
-// Switches between Inbox (Needs You), Queue & Chat, and Seat Inspector.
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { layout, props, run, shared, theme } from "herdr";
@@ -26,24 +25,25 @@ export default class OpenRigDrawerTabs extends View {
     const tab = (id, label, badge) =>
       h_flex()
         .id(`dt-${id}`)
-        .px(10)
-        .h(26)
-        .gap(5)
+        .px(12)
+        .h(30)
+        .gap(6)
         .items_center()
-        .rounded(6)
+        .rounded(7)
         .bg(active === id ? t.selected : t.chrome)
         .text_color(active === id ? t.foreground : t.muted)
-        .hover((s) => s.bg(t.hover))
+        .hover((s) => s.bg(active === id ? t.selected : t.hover).text_color(t.foreground))
         .on_click(() => run("layout.select", { stack: stackId, child: id }))
-        .child(div().text_size(12).font_medium().child(label))
+        .child(div().text_size(13).font_medium().child(label))
         .when(badge > 0, (el) =>
           el.child(
             div()
-              .px(5)
-              .rounded(4)
+              .px(6)
+              .py(1)
+              .rounded(5)
               .bg(t.blocked)
               .text_color(t.solid_foreground || t.foreground)
-              .text_size(10)
+              .text_size(11)
               .font_semibold()
               .child(String(badge)),
           ),
@@ -52,8 +52,8 @@ export default class OpenRigDrawerTabs extends View {
     return h_flex()
       .id("openrig-drawer-tabs")
       .size_full()
-      .px(8)
-      .gap(4)
+      .px(10)
+      .gap(6)
       .items_center()
       .justify_between()
       .bg(t.chrome)
@@ -70,15 +70,15 @@ export default class OpenRigDrawerTabs extends View {
       .child(
         div()
           .id("drawer-close")
-          .w(22)
-          .h(22)
+          .w(28)
+          .h(28)
           .flex()
           .items_center()
           .justify_center()
-          .rounded(4)
-          .text_size(12)
+          .rounded(6)
+          .text_size(15)
           .text_color(t.dim)
-          .hover((s) => s.bg(t.hover))
+          .hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_click(() => run("layout.hide", { id: stackId }))
           .child("×"),
       );
