@@ -34,21 +34,20 @@ async function daemonPost(path, body) {
   return { ok: false, error: String(json?.error || json?.message || text || `HTTP ${resp.status}`).trim() };
 }
 
+// A rig's Space: the one holding a tab named after the rig, or (as before) a Space named after it. Same rule as
+// openrig-topbar/rig-space.js (mods can't import each other).
+function isRigSpace(sp, rigName, machine) {
+  if (!sp || !rigName || (sp.machine || null) !== (machine || null)) return false;
+  if ((sp.tabs || []).some((tb) => tb && tb.named && tb.name === rigName)) return true;
+  return Boolean(sp.named && sp.name === rigName);
+}
+
 export default class OpenRigInbox extends View {
   init(_props, cx) {
     this.selectedIndex = 0;
     this.busyId = null;
-    this.operatorBusy = false;
-    this.operatorNotice = null;
-    this.lastFocusOperatorToken = 0;
     this.replyInput = InputState.new({ placeholder: "Type reply to escalation…" });
-    this.operatorInput = InputState.new({ placeholder: "Ask or tell operator (e.g. allow uv run)…" });
     if (checking()) return;
-
-    this.operatorInput.on("submit", (_e, cx) => {
-      const op = (shared("openrig.state") || {}).operator;
-      if (op?.seat) this.sendToOperator(op.seat, cx);
-    });
 
     cx.spawn(async (cx) => {
       for (;;) {
@@ -68,15 +67,12 @@ export default class OpenRigInbox extends View {
 
   async close() {
     this.replyInput?.release?.();
-    this.operatorInput?.release?.();
   }
 
   jumpToSeat(seatObj) {
     if (!seatObj) return;
     const connMachine = (shared("openrig.conn") || {}).machine || null;
-    const sp = (spaces() || []).find(
-      (s) => s && s.name === seatObj.rigName && (s.machine || null) === connMachine,
-    );
+    const sp = (spaces() || []).find((s) => isRigSpace(s, seatObj.rigName, connMachine));
     if (sp) {
       run("space.select", { id: sp.id });
       run("layout.select", { stack: "openrig-stage", child: "openrig-tabs" });
@@ -96,33 +92,6 @@ export default class OpenRigInbox extends View {
     } else if (seatObj.herdrAddress) {
       run("pane.focus", { terminal: seatObj.herdrAddress });
     }
-  }
-
-  sendToOperator(operatorSeat, cx) {
-    const body = String(this.operatorInput.value() || "").trim();
-    if (!operatorSeat || !body || this.operatorBusy) return;
-    this.operatorBusy = true;
-    this.operatorNotice = "Sending…";
-    cx.notify();
-    cx.spawn(async (cx) => {
-      try {
-        const res = await daemonPost("/api/transport/send", {
-          session: operatorSeat,
-          text: body,
-        });
-        if (!res.ok) {
-          this.operatorNotice = null;
-          notify({ title: "Operator message failed", body: res.error || "Unknown error", level: "error" });
-        } else {
-          this.operatorInput.set_value("");
-          this.operatorNotice = "Sent to operator";
-          setShared("openrig.refresh", Date.now());
-        }
-      } finally {
-        this.operatorBusy = false;
-        cx.notify();
-      }
-    });
   }
 
   decideTerminalPrompt(item, option, cx) {
@@ -196,23 +165,11 @@ export default class OpenRigInbox extends View {
   render(cx) {
     const t = theme();
     const snap = shared("openrig.state") || {};
-    if (!checking()) {
-      const focusTok = Number(shared("openrig.focusOperator") || 0);
-      if (focusTok > this.lastFocusOperatorToken) {
-        this.lastFocusOperatorToken = focusTok;
-        this.operatorInput.focus();
-        cx.timer.after(80, () => this.operatorInput.focus());
-      }
-    }
     const items = snap.needsYou || [];
     const seats = snap.seats || [];
     const seatByName = new Map(seats.map((s) => [s.sessionName, s]));
-    const operator = snap.operator || null;
     const activeIdx = items.length > 0 ? Math.min(this.selectedIndex, items.length - 1) : 0;
     const activeItem = items[activeIdx] || null;
-    const briefParagraphs = operator?.body
-      ? String(operator.body).split(/\n\n+/).map((p) => p.trim()).filter(Boolean)
-      : [];
 
     const content = v_flex()
       .id("openrig-inbox-scroll")
@@ -421,150 +378,12 @@ export default class OpenRigInbox extends View {
                 ),
             ),
         ),
-      )
-      .when(Boolean(operator), (el) =>
-        el.child(
-          v_flex()
-            .id("inbox-operator-brief")
-            .p(12)
-            .gap(8)
-            .rounded(10)
-            .bg(t.background)
-            .border(1)
-            .border_color(t.border)
-            .child(
-              h_flex()
-                .items_center()
-                .justify_between()
-                .gap(8)
-                .child(
-                  h_flex()
-                    .gap(7)
-                    .items_center()
-                    .child(
-                      operator.working
-                        ? div().w(12).text_size(12).text_color(t.working).frames(["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"], 90)
-                        : div().w(8).h(8).rounded(4).bg(t.accent),
-                    )
-                    .child(div().text_size(12).font_semibold().text_color(t.accent).child("OPERATOR BRIEF")),
-                )
-                .child(
-                  h_flex()
-                    .gap(6)
-                    .items_center()
-                    .when(Boolean(operator.working || operator.doneAt), (meta) =>
-                      meta.child(
-                        div()
-                          .text_size(11)
-                          .text_color(t.dim)
-                          .child(operator.working ? "thinking…" : operator.doneAt),
-                      ),
-                    )
-                    .child(
-                      div()
-                        .id("inbox-open-operator")
-                        .px(7)
-                        .py(2)
-                        .rounded(5)
-                        .bg(t.raised)
-                        .text_size(11)
-                        .text_color(t.muted)
-                        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-                        .cursor_pointer()
-                        .on_click((e) => {
-                          e.stop_propagation?.();
-                          this.jumpToSeat(operator);
-                        })
-                        .child("Open"),
-                    ),
-                ),
-            )
-            .when(briefParagraphs.length === 0, (empty) =>
-              empty.child(
-                div()
-                  .text_size(13)
-                  .text_color(t.muted)
-                  .child(operator.working ? "Operator is inspecting the fleet…" : "No operator brief yet."),
-              ),
-            )
-            .children(
-              briefParagraphs.map((para, idx) =>
-                div()
-                  .id(`op-brief-p-${idx}`)
-                  .w_full()
-                  .min_w(0)
-                  .text_size(13)
-                  .text_color(idx === 0 ? t.foreground : t.muted)
-                  .child(para),
-              ),
-            ),
-        ),
       );
 
     return v_flex()
       .id("openrig-inbox-root")
       .size_full()
       .bg(t.surface)
-      .child(content)
-      .when(Boolean(snap.connected && operator?.seat), (el) =>
-        el.child(
-          v_flex()
-            .id("inbox-operator-composer")
-            .p(12)
-            .gap(6)
-            .bg(t.chrome)
-            .border_t(1)
-            .border_color(t.border)
-            .child(
-              h_flex()
-                .items_center()
-                .justify_between()
-                .gap(8)
-                .child(div().text_size(11).font_semibold().text_color(t.muted).child("ASK / TELL OPERATOR"))
-                .child(
-                  div()
-                    .text_size(11)
-                    .text_color(this.operatorNotice ? t.done : t.dim)
-                    .truncate()
-                    .child(this.operatorNotice || operator.seat),
-                ),
-            )
-            .child(
-              h_flex()
-                .gap(8)
-                .items_center()
-                .child(
-                  Input.new(this.operatorInput)
-                    .flex_1()
-                    .px(10)
-                    .py(7)
-                    .rounded(7)
-                    .bg(t.background)
-                    .border(1)
-                    .border_color(t.input || t.border)
-                    .text_color(t.foreground)
-                    .text_size(13),
-                )
-                .child(
-                  div()
-                    .id("inbox-send-operator")
-                    .px(13)
-                    .h(32)
-                    .flex()
-                    .items_center()
-                    .rounded(7)
-                    .bg(t.solid)
-                    .opacity(this.operatorBusy ? 0.6 : 1)
-                    .text_color(t.solid_foreground)
-                    .text_size(13)
-                    .font_semibold()
-                    .cursor_pointer()
-                    .hover((s) => s.bg(t.accent))
-                    .on_click((_e, cx) => this.sendToOperator(operator.seat, cx))
-                    .child(this.operatorBusy ? "…" : "Send"),
-                ),
-            ),
-        ),
-      );
+      .child(content);
   }
 }

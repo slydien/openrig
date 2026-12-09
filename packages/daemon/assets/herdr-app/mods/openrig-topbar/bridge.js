@@ -216,94 +216,6 @@ function parseTerminalPrompt(content) {
   return { question, detail, options };
 }
 
-function parseOperatorBrief(content) {
-  const rawLines = stripAnsi(content).replace(/\r/g, "").split("\n");
-  // Trim composer footer from the bottom-most horizontal rule down.
-  let end = rawLines.length;
-  for (let i = rawLines.length - 1; i >= 0; i--) {
-    const t = rawLines[i].trim();
-    if (/^─{10,}/.test(t)) {
-      end = i;
-      break;
-    }
-  }
-  const lines = rawLines.slice(0, end);
-
-  let doneAt = null;
-  let recap = "";
-  let bodyEnd = lines.length;
-  for (let i = lines.length - 1; i >= Math.max(0, lines.length - 12); i--) {
-    const t = lines[i].trim();
-    if (!t) continue;
-    const doneMatch = t.match(/^✻\s+.*?\b(done\s+[^·]+)$/i);
-    if (doneMatch) {
-      doneAt = doneMatch[1].trim();
-      bodyEnd = Math.min(bodyEnd, i);
-      continue;
-    }
-    if (/^✻\s+\S+/.test(t) || /^[·✶✢✳✽⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s+.*(?:…|\.{3})/.test(t) || /^⎿\s+Tip:/.test(t)) {
-      bodyEnd = Math.min(bodyEnd, i);
-      continue;
-    }
-    if (/^※\s*recap:/i.test(t)) {
-      const parts = [t.replace(/^※\s*recap:\s*/i, "")];
-      for (let j = i + 1; j < lines.length; j++) {
-        const cont = lines[j].trim();
-        if (!cont || /^─{6,}/.test(cont) || /^[❯●✻※]/.test(cont)) break;
-        parts.push(cont);
-      }
-      recap = parts.join(" ").replace(/\s*\(turn off recaps[^)]*\)\s*$/i, "").trim();
-      bodyEnd = Math.min(bodyEnd, i);
-    }
-  }
-
-  const toolCallRe = /^●\s+(?:Bash|Read|Write|Edit|Glob|Grep|Agent|Search|Searched|WebFetch|WebSearch|Skill|Task|ToolSearch|NotebookEdit|MCP)\b/;
-  let start = -1;
-  for (let i = bodyEnd - 1; i >= 0; i--) {
-    const t = lines[i].trim();
-    if (/^❯\s/.test(t)) break;
-    if (/^●\s+\S/.test(t) && !toolCallRe.test(t)) {
-      start = i;
-      break;
-    }
-  }
-
-  let body = "";
-  if (start >= 0) {
-    const paragraphs = [];
-    let cur = [];
-    const flush = () => {
-      if (cur.length) {
-        paragraphs.push(cur.join(" ").replace(/\s+/g, " ").trim());
-        cur = [];
-      }
-    };
-    for (let i = start; i < bodyEnd; i++) {
-      const raw = lines[i];
-      const t = raw.trim();
-      if (!t) { flush(); continue; }
-      if (/^[✻※]/.test(t) || /^─{8,}/.test(t) || /^❯\s/.test(t)) break;
-      if (i > start && /^●\s/.test(t)) break;
-      const clean = i === start ? t.replace(/^●\s+/, "") : t;
-      if (/^(?:\d+\.\s+|[-*•▎]\s+)/.test(clean)) {
-        flush();
-        paragraphs.push(clean);
-      } else {
-        cur.push(clean);
-      }
-    }
-    flush();
-    body = paragraphs.join("\n\n").trim();
-  }
-
-  if (body.length > 1400) body = `${body.slice(0, 1397)}…`;
-  return {
-    recap: recap || null,
-    body: body || recap || "",
-    doneAt,
-  };
-}
-
 function normalizeSeats(rawRigs, nodesByRig, coreBySeat) {
   const rigs = [];
   const flatSeats = [];
@@ -394,7 +306,7 @@ export async function fetchMissionSnapshot(conn) {
     daemonRequest(conn, "/api/mission-control/views/human-gate", { timeoutMs: 4000 }),
     daemonRequest(conn, "/api/mission-control/views/my-queue", { timeoutMs: 4000 }),
     daemonRequest(conn, "/api/mission-control/views/active-work", { timeoutMs: 4000 }),
-    daemonRequest(conn, "/api/queue/list?limit=40", { timeoutMs: 4000 }),
+    daemonRequest(conn, "/api/queue/list?state=pending,in-progress,blocked&limit=500", { timeoutMs: 4000 }),
     daemonRequest(conn, "/api/activity/parked", { timeoutMs: 4000 }),
     daemonRequest(conn, "/api/attention", { timeoutMs: 4000 }),
     daemonRequest(conn, "/api/provider/usage", { timeoutMs: 4000 }),
@@ -433,18 +345,15 @@ export async function fetchMissionSnapshot(conn) {
   const operatorSeat = seats.find(
     (s) => s.alive && (s.sessionName === "operator-agent@kernel" || s.logicalId === "operator.agent"),
   ) || null;
-  let operatorInfo = operatorSeat
+  // Where cmd-k opens the operator agent's terminal.
+  const operatorInfo = operatorSeat
     ? {
         seat: operatorSeat.sessionName,
         rigId: operatorSeat.rigId,
         rigName: operatorSeat.rigName,
         logicalId: operatorSeat.logicalId,
+        runtime: operatorSeat.runtime,
         herdrAddress: operatorSeat.herdrAddress,
-        status: operatorSeat.status,
-        working: operatorSeat.status === "working" || operatorSeat.status === "busy",
-        recap: null,
-        body: "",
-        doneAt: null,
       }
     : null;
 
@@ -470,21 +379,6 @@ export async function fetchMissionSnapshot(conn) {
             ],
       });
     }),
-    ...(operatorSeat
-      ? [
-          (async () => {
-            const cap = await daemonRequest(conn, "/api/transport/capture", {
-              method: "POST",
-              body: { session: operatorSeat.sessionName, lines: 65 },
-              timeoutMs: 4000,
-            });
-            if (cap.ok && cap.json?.content) {
-              const brief = parseOperatorBrief(cap.json.content);
-              operatorInfo = { ...operatorInfo, ...brief };
-            }
-          })(),
-        ]
-      : []),
   ]);
 
   const queueItems = Array.isArray(queueRes.json?.items)

@@ -37,6 +37,7 @@ export const OPENRIG_MC_MODS = [
   "openrig-crash-cart",
   "openrig-space-picker",
   "openrig-prs",
+  "openrig-kernel-tabs",
 ] as const;
 export const OPENRIG_MC_LAYOUT = "openrig";
 export const OPENRIG_MC_THEME = "vague";

@@ -47,6 +47,14 @@ function statusColor(status, t) {
   }
 }
 
+// A rig's Space: the one holding a tab named after the rig, or (as before) a Space named after it. Same rule as
+// openrig-topbar/rig-space.js (mods can't import each other).
+function isRigSpace(sp, rigName, machine) {
+  if (!sp || !rigName || (sp.machine || null) !== (machine || null)) return false;
+  if ((sp.tabs || []).some((tb) => tb && tb.named && tb.name === rigName)) return true;
+  return Boolean(sp.named && sp.name === rigName);
+}
+
 export default class OpenRigSpacePicker extends View {
   init(_props, cx) {
     this.query = "";
@@ -107,9 +115,7 @@ export default class OpenRigSpacePicker extends View {
 
     // Also include running OpenRig rigs that do not currently have an open Space.
     for (const rig of snap.rigs || []) {
-      const hasSpace = openSpaces.some(
-        (sp) => sp && sp.name === rig.name && (sp.machine || null) === connMachine,
-      );
+      const hasSpace = openSpaces.some((sp) => isRigSpace(sp, rig.name, connMachine));
       if (hasSpace) continue;
       const liveSeats = (rig.seats || []).filter((s) => s.alive && s.herdrAddress);
       if (liveSeats.length === 0) continue;

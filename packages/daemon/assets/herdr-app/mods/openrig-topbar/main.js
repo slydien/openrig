@@ -24,7 +24,8 @@ import {
   window,
 } from "herdr";
 import { discoverConnection, fetchMissionSnapshot } from "./bridge.js";
-import { ensureRigSpace, findRigSpace } from "./rig-space.js";
+import { closeKernelPopup, popupOpen, showKernelPopup, stepSeat } from "./kernel-popup.js";
+import { addMissingSeatPanes, ensureRigSpace, findRigSpace, missingSeats, syncRigSpaceName } from "./rig-space.js";
 
 function findNode(node, id) {
   if (!node || typeof node !== "object") return null;
@@ -48,6 +49,9 @@ export default class OpenRigTopbar extends View {
     this.lastFocusKey = null;
     this.lastOpenSpaceNonce = 0;
     this.openingSpaces = new Set();
+    this.renamedSpaces = new Set();
+    this.addedPanes = new Set();
+    this.lastKernelRequestNonce = 0;
 
     if (checking()) return;
 
@@ -63,11 +67,9 @@ export default class OpenRigTopbar extends View {
       for (;;) {
         const cmd = await nextCommand();
         if (cmd === "refresh") this.poll(cx);
-        else if (cmd === "operator") {
-          run("layout.show", { id: "openrig-drawer" });
-          run("layout.select", { stack: "openrig-drawer", child: "openrig-inbox" });
-          setShared("openrig.focusOperator", Date.now());
-        }
+        else if (cmd === "operator") this.toggleKernelPopup();
+        else if (cmd === "kernel-next") this.stepKernelPopup(1, "tab.next");
+        else if (cmd === "kernel-prev") this.stepKernelPopup(-1, "tab.prev");
         cx.notify();
       }
     });
@@ -107,7 +109,10 @@ export default class OpenRigTopbar extends View {
         setShared("openrig.conn", conn);
         setShared("openrig.state", snap);
         this.syncSignals(snap);
-        if (snap.connected) this.maybeAutoOpenRigSpaces(snap, conn, cx);
+        if (snap.connected) {
+          this.syncRigSpaces(snap, conn, cx);
+          this.maybeAutoOpenRigSpaces(snap, conn, cx);
+        }
       } catch (err) {
         setShared("openrig.state", {
           connected: false,
@@ -173,12 +178,61 @@ export default class OpenRigTopbar extends View {
     }
   }
 
+  // Keeps open rig Spaces current: renames ones still called by the bare rig name (or unnamed) to
+  // "<project> · <team>", and gives seats that came up after the Space was made a pane of their own.
+  syncRigSpaces(snap, conn, cx) {
+    const machine = conn?.machine || null;
+    const hideLegacyTui = layoutOptions().hide_legacy_tui_seat !== false;
+    for (const rig of snap.rigs || []) {
+      const sp = rig && !this.openingSpaces.has(rig.id) ? findRigSpace(rig.name, machine) : null;
+      if (!sp) continue;
+      syncRigSpaceName(sp, rig, this.renamedSpaces);
+      if (missingSeats(sp, rig, { hideLegacyTui, added: this.addedPanes }).length === 0) continue;
+      this.openingSpaces.add(rig.id);
+      cx.spawn(async (cx) => {
+        try {
+          await addMissingSeatPanes(sp, rig, machine, { hideLegacyTui, added: this.addedPanes });
+        } finally {
+          this.openingSpaces.delete(rig.id);
+          cx.notify();
+        }
+      });
+    }
+  }
+
+  // cmd-k: the kernel agents' window (operator first), or closes it when it's open.
+  toggleKernelPopup() {
+    if (popupOpen()) {
+      closeKernelPopup();
+      return;
+    }
+    const snap = shared("openrig.state") || {};
+    const res = showKernelPopup(snap, layoutOptions().hide_legacy_tui_seat !== false);
+    if (!res.ok) {
+      notify({
+        title: "No kernel agents to show",
+        body: res.error === "offline" ? "OpenRig daemon is offline." : "The kernel rig has no live agent terminals. Start or restore it first.",
+        level: "warning",
+      });
+    }
+  }
+
+  // cmd-shift-] / cmd-shift-[: the next or previous kernel agent while the window is open; otherwise the key keeps
+  // doing what Herdr does with it (`fallback`).
+  stepKernelPopup(by, fallback) {
+    const snap = shared("openrig.state") || {};
+    const hide = layoutOptions().hide_legacy_tui_seat !== false;
+    const seat = stepSeat(snap, hide, by);
+    if (seat) showKernelPopup(snap, hide, seat);
+    else run(fallback);
+  }
+
   requestRigSpace(rig, conn, opts, cx) {
     if (!rig || this.openingSpaces.has(rig.id)) return;
     this.openingSpaces.add(rig.id);
     cx.spawn(async (cx) => {
       try {
-        await ensureRigSpace(rig, conn, opts);
+        await ensureRigSpace(rig, conn, { ...opts, renamed: this.renamedSpaces, addedPanes: this.addedPanes });
       } finally {
         this.openingSpaces.delete(rig.id);
         cx.notify();
@@ -241,6 +295,13 @@ export default class OpenRigTopbar extends View {
       if (refreshToken > this.lastRefreshToken) {
         this.lastRefreshToken = refreshToken;
         this.poll(cx);
+      }
+      const kernelReq = shared("openrig.kernelPopupRequest");
+      if (kernelReq && Number(kernelReq.nonce || 0) > this.lastKernelRequestNonce) {
+        this.lastKernelRequestNonce = Number(kernelReq.nonce);
+        if (popupOpen()) {
+          showKernelPopup(shared("openrig.state") || {}, layoutOptions().hide_legacy_tui_seat !== false, kernelReq.seat);
+        }
       }
       const openReq = shared("openrig.openRigSpace");
       const reqNonce = Number(openReq?.nonce || 0);
