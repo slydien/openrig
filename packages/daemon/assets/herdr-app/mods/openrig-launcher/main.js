@@ -88,13 +88,18 @@ export default class OpenRigLauncher extends View {
     const rigName = String(this.nameInput.value() || "").trim();
     const overlayId = (props() || {}).overlay;
     const specObj = this.specs.find((s) => (s.id || s.name) === this.selectedSpec);
+    const conn = shared("openrig.conn") || {};
+    let cwd = String(this.folder || "").trim();
+    if (cwd && conn.machine && /^\/Users\/[^/]+\/projects(\/|$)/.test(cwd)) {
+      cwd = cwd.replace(/^\/Users\/[^/]+\/projects/, "/home/ubuntu/projects");
+    }
     cx.spawn(async (cx) => {
       try {
         const res = await daemonCall("POST", "/api/up", {
-          spec: specObj?.name || this.selectedSpec,
-          ...(rigName ? { name: rigName } : {}),
-          ...(this.folder ? { cwd: this.folder } : {}),
-          ...(this.runtimeOverride ? { runtime: this.runtimeOverride } : {}),
+          sourceRef: specObj?.sourcePath || specObj?.name || this.selectedSpec,
+          autoApprove: true,
+          ...(rigName ? { rigName } : {}),
+          ...(cwd ? { cwdOverride: cwd } : {}),
         });
         if (!res.ok) {
           this.error = res.error || "Launch failed";

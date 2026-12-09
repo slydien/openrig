@@ -156,12 +156,17 @@ export default class OpenRigExplorer extends View {
     if (this.busy) return;
     this.busy = `launch:${spec.id}`;
     cx.notify();
+    const conn = shared("openrig.conn") || {};
+    let cwd = String(this.launchFolder || "").trim();
+    if (cwd && conn.machine && /^\/Users\/[^/]+\/projects(\/|$)/.test(cwd)) {
+      cwd = cwd.replace(/^\/Users\/[^/]+\/projects/, "/home/ubuntu/projects");
+    }
     cx.spawn(async (cx) => {
       try {
         const res = await daemonFetch("POST", "/api/up", {
-          spec: spec.name || spec.id,
-          ...(this.launchFolder ? { cwd: this.launchFolder } : {}),
-          ...(this.launchRuntime ? { runtime: this.launchRuntime } : {}),
+          sourceRef: spec.sourcePath || spec.name || spec.id,
+          autoApprove: true,
+          ...(cwd ? { cwdOverride: cwd } : {}),
         });
         if (!res.ok) {
           notify({ title: "Launch failed", body: res.error || "Unknown error", level: "error" });
