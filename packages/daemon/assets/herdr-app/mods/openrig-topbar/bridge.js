@@ -140,19 +140,37 @@ function parseTerminalPrompt(content) {
   const options = [];
   let menuStart = menuEnd;
   if (menuEnd >= 0) {
+    let pendingWrapped = [];
     for (let i = menuEnd; i >= 0; i--) {
       const m = lines[i].match(optionRe);
       if (m) {
-        const label = m[2].replace(/\s*\(shift\+tab\)\s*$/i, "").trim();
+        const joined = [m[2].trim(), ...pendingWrapped].join(" ").replace(/\s+/g, " ");
+        const label = joined.replace(/\s*\(shift\+tab\)\s*$/i, "").trim();
         options.unshift({
           key: m[1],
           label,
           deny: /^(no|deny|reject|cancel)\b/i.test(label),
         });
+        pendingWrapped = [];
         menuStart = i;
+        if (Number(m[1]) <= 1) break;
       } else if (lines[i].trim() === "") {
         continue;
       } else {
+        // Handle wrapped continuation lines of a numbered option (indented lines between N. and N+1.)
+        const trimmed = lines[i].trim();
+        const isRule = /^[─╌═\-]{4,}$/.test(trimmed);
+        let hasOptionAbove = false;
+        if (!isRule && /^\s{3,}\S/.test(lines[i])) {
+          for (let j = i - 1; j >= Math.max(0, i - 5); j--) {
+            if (optionRe.test(lines[j])) { hasOptionAbove = true; break; }
+            if (lines[j].trim() === "" || /^[─╌═\-]{4,}$/.test(lines[j].trim())) break;
+          }
+        }
+        if (hasOptionAbove) {
+          pendingWrapped.unshift(trimmed);
+          continue;
+        }
         break;
       }
     }
