@@ -16,8 +16,8 @@
         { "value": "hidden", "label": "Hidden" }
       ],
       "set": {
-        "rail": { "openrig-fleet": { "size": { "px": 64 } } },
-        "hidden": { "openrig-fleet": { "hidden": true } }
+        "rail": { "openrig-left": { "size": { "px": 64 } } },
+        "hidden": { "openrig-left": { "hidden": true } }
       }
     },
     "drawer_mode": {
@@ -44,6 +44,15 @@
       "label": "Hide legacy TUI seat",
       "description": "Hide operator.human (legacy Ink TUI terminal) since Explorer replaces it natively.",
       "default": true
+    },
+    "show_harness_usage": {
+      "kind": "switch",
+      "label": "Show harness usage",
+      "description": "Show live provider quota bars and active harness meters at the bottom of the sidebar.",
+      "default": true,
+      "set": {
+        "off": { "openrig-usage": { "hidden": true } }
+      }
     },
     "sound_on_escalation": {
       "kind": "switch",
@@ -79,12 +88,27 @@
       "divider": { "width": 1, "color": "border", "hover": "accent" },
       "children": [
         {
-          "id": "openrig-fleet",
-          "type": "block",
+          "id": "openrig-left",
+          "type": "column",
           "size": { "px": 300 },
           "min": 60,
           "max": 480,
-          "content": { "mod": "openrig-fleet" }
+          "children": [
+            {
+              "id": "openrig-fleet",
+              "type": "block",
+              "size": { "weight": 1 },
+              "content": { "mod": "openrig-fleet" }
+            },
+            {
+              "id": "openrig-usage",
+              "type": "block",
+              "size": { "px": 184 },
+              "min": 96,
+              "max": 320,
+              "content": { "mod": "openrig-usage" }
+            }
+          ]
         },
         {
           "id": "openrig-stage",

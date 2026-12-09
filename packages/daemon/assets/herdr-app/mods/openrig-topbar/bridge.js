@@ -195,7 +195,7 @@ export async function fetchMissionSnapshot(conn) {
     };
   }
 
-  const [psRes, rigsRes, inboxRes, pulseRes, queueRes, parkedRes, attnRes] = await Promise.all([
+  const [psRes, rigsRes, inboxRes, pulseRes, queueRes, parkedRes, attnRes, usageRes] = await Promise.all([
     daemonRequest(conn, "/api/ps", { timeoutMs: 4000 }),
     daemonRequest(conn, "/api/rigs/summary", { timeoutMs: 4000 }),
     daemonRequest(conn, "/api/mission-control/views/inbox", { timeoutMs: 4000 }),
@@ -203,6 +203,7 @@ export async function fetchMissionSnapshot(conn) {
     daemonRequest(conn, "/api/queue/list?limit=40", { timeoutMs: 4000 }),
     daemonRequest(conn, "/api/activity/parked", { timeoutMs: 4000 }),
     daemonRequest(conn, "/api/attention", { timeoutMs: 4000 }),
+    daemonRequest(conn, "/api/provider/usage", { timeoutMs: 4000 }),
   ]);
 
   const rawRigs = normalizeRigList(psRes.json, rigsRes.json);
@@ -248,6 +249,28 @@ export async function fetchMissionSnapshot(conn) {
     ? attnRes.json.count
     : inboxItems.length;
 
+  // Deduplicate provider usage windows (freshest asOf / highest usedPercent per provider+window).
+  const usageProviders = {};
+  for (const hostEntry of Array.isArray(usageRes.json?.hostUsage) ? usageRes.json.hostUsage : []) {
+    const key = String(hostEntry.provider || "unknown").toLowerCase();
+    if (!usageProviders[key]) usageProviders[key] = { provider: key, windows: {} };
+    for (const w of Array.isArray(hostEntry.windows) ? hostEntry.windows : []) {
+      const wk = String(w.window || "");
+      if (!wk) continue;
+      const prev = usageProviders[key].windows[wk];
+      const pct = typeof w.usedPercent === "number" ? w.usedPercent : null;
+      const newer = !prev || (w.asOf && prev.asOf && w.asOf > prev.asOf) || (pct !== null && (prev.usedPercent ?? -1) < pct);
+      if (newer) {
+        usageProviders[key].windows[wk] = {
+          window: wk,
+          usedPercent: pct,
+          resetsAt: w.resetsAt || null,
+          asOf: w.asOf || null,
+        };
+      }
+    }
+  }
+
   return {
     connected: true,
     error: null,
@@ -259,6 +282,7 @@ export async function fetchMissionSnapshot(conn) {
     parked: parkedItems,
     queue: queueItems,
     pulse: pulseRes.json || null,
+    usage: Object.values(usageProviders),
     attentionCount,
   };
 }

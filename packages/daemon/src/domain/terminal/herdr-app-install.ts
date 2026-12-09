@@ -23,6 +23,7 @@ export const RIG_MODS = ["rig-strip", "rig-cell-header", "rig-pad", "rig-ended"]
 export const OPENRIG_MC_MODS = [
   "openrig-topbar",
   "openrig-fleet",
+  "openrig-usage",
   "openrig-pulse",
   "openrig-explorer",
   "openrig-drawer-tabs",
