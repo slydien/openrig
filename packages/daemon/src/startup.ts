@@ -721,9 +721,18 @@ export async function createDaemon(opts?: DaemonOptions): Promise<DaemonResult> 
   const argvExec = controlExec ?? spawnedArgvExec;
   // What `rig doctor` reads of it (GET /api/adapters/tmux/control): asked for, and what the server allows.
   setDaemonTmuxControl({ requested: process.env.OPENRIG_TMUX_CONTROL === "1", ...(controlExec ? { status: controlExec.status } : {}) });
-  const tmuxAdapter = process.platform === "win32" && !opts?.tmuxExec
-    ? new PsmuxAdapter(execCommand, undefined, argvExec, tmuxSelection?.executionArgs)
-    : new TmuxAdapter(opts?.tmuxExec ?? (process.platform === "win32" ? execCommand : execTmuxCommand), undefined, argvExec, tmuxSelection?.executionArgs);
+  const { resolveTerminalBackendMode } = await import("./domain/terminal-backend.js");
+  const { HerdrCoreAdapter } = await import("./adapters/herdr-core-adapter.js");
+  const configuredTerminalBackend = String(new ContextPackSettingsStore().resolveOne("terminal.backend").value ?? "");
+  const terminalBackendMode = resolveTerminalBackendMode({
+    configured: configuredTerminalBackend,
+    hasExplicitTmuxTestStub: Boolean(opts?.tmuxExec || opts?.argvExec),
+  });
+  const tmuxAdapter: TmuxAdapter = terminalBackendMode === "herdr-core"
+    ? new HerdrCoreAdapter({ daemonInstance: OPENRIG_HOME })
+    : process.platform === "win32" && !opts?.tmuxExec
+      ? new PsmuxAdapter(execCommand, undefined, argvExec, tmuxSelection?.executionArgs)
+      : new TmuxAdapter(opts?.tmuxExec ?? (process.platform === "win32" ? execCommand : execTmuxCommand), undefined, argvExec, tmuxSelection?.executionArgs);
   // Inherit keeps the native execution environment; attachment metadata still names
   // its server for a new terminal. Isolated execution and attachment share a fixed socket.
   setDaemonTmuxServer(tmuxSelection?.serverArgs ?? (opts?.tmuxExec ? [] : tmuxServerArgs(process.env)), tmuxSelection);
@@ -1431,6 +1440,11 @@ export async function createDaemon(opts?: DaemonOptions): Promise<DaemonResult> 
       return binding?.attachmentType === "tmux" && binding.tmuxSession === session ? binding.tmuxPane : null;
     },
   });
+  const { AntigravityRuntimeAdapter } = await import("./adapters/antigravity-runtime-adapter.js");
+  const antigravityAdapter = new AntigravityRuntimeAdapter({
+    tmux: tmuxAdapter,
+    stateRoot: nodePath.join(OPENRIG_HOME, "state", "antigravity"),
+  });
   // OPR.0.5.1.1 — the stub runtime adapter (Pi-shaped node-script runner in a pane).
   // Same fsOps shape as Pi; the compiled runner entry lives in the daemon dist.
   const { StubRuntimeAdapter } = await import("./adapters/stub-runtime-adapter.js");
@@ -1620,7 +1634,7 @@ export async function createDaemon(opts?: DaemonOptions): Promise<DaemonResult> 
     seatPoolArm: (nodeId) => lateSeatPoolArm.fn?.(nodeId) ?? null,
     sessionRegistry, eventBus, nodeLauncher, startupOrchestrator,
     fsOps: { readFile: (p: string) => fs.readFileSync(p, "utf-8"), exists: (p: string) => fs.existsSync(p) },
-    adapters: withCommunityHarnesses({ "claude-code": claudeAdapter, "codex": codexAdapter, "pi": piAdapter, "omp": ompAdapter, "omp-tui": ompTuiAdapter, "stub": stubAdapter, "terminal": new (await import("./adapters/terminal-adapter.js")).TerminalAdapter() }, { tmux: tmuxAdapter, seatLaunchEnvironment, environmentStartup, piAdapter, runnerGrants }),
+    adapters: withCommunityHarnesses({ "claude-code": claudeAdapter, "codex": codexAdapter, "antigravity": antigravityAdapter, "pi": piAdapter, "omp": ompAdapter, "omp-tui": ompTuiAdapter, "stub": stubAdapter, "terminal": new (await import("./adapters/terminal-adapter.js")).TerminalAdapter() }, { tmux: tmuxAdapter, seatLaunchEnvironment, environmentStartup, piAdapter, runnerGrants }),
     tmuxAdapter,
     agentImageLibrary,
     continuityPolicyMaterializer,
@@ -1697,6 +1711,7 @@ export async function createDaemon(opts?: DaemonOptions): Promise<DaemonResult> 
   const runtimeAdaptersMap = withCommunityHarnessResolver({
     "claude-code": claudeAdapter,
     "codex": codexAdapter,
+    "antigravity": antigravityAdapter,
     "pi": piAdapter,
     "omp": ompAdapter,
     "omp-tui": ompTuiAdapter,
@@ -2684,6 +2699,11 @@ export async function createDaemon(opts?: DaemonOptions): Promise<DaemonResult> 
     });
     const resolveHerdrAppProvider = herdrApp.resolve;
     const stopHerdrApp = herdrApp.stop;
+    if (tmuxAdapter instanceof HerdrCoreAdapter) {
+      tmuxAdapter.setRebindListener((seat, fromAddress, toAddress) => {
+        herdrApp.rebindSeat(seat, fromAddress, toAddress);
+      });
+    }
 
     const scopeTasks = deps.sliceIndexer ? createScopedTaskResolver(db, deps.sliceIndexer, address =>
       resolveLocalTaskSeat(db, address, getSelfHostId(), sessionRegistry.resolveAddress(address)?.nodeId),
@@ -2735,6 +2755,9 @@ export async function createDaemon(opts?: DaemonOptions): Promise<DaemonResult> 
         return r.ok ? r.host : null;
       },
       hasSession: (session) => tmuxAdapter.hasSession(session),
+      ...(tmuxAdapter instanceof HerdrCoreAdapter
+        ? { resolveHerdrCoreAddress: (session: string) => tmuxAdapter.getSeatAddress(session) }
+        : {}),
       // #707: local tiles run the tmux the daemon resolves, not whatever the provider's PATH finds.
       resolveLocalTmux: async () => (await probeRegistry.probeCli("tmux")).detectedPath,
       rigViewersDir: nodePath.join(OPENRIG_HOME, "private", "terminal-rig-viewers"),
@@ -3469,6 +3492,7 @@ export async function createDaemon(opts?: DaemonOptions): Promise<DaemonResult> 
   const contextMonitor = new ContextMonitor(db, contextUsageStore, claudeAdapter, compactionEnforcer, {
     "claude-code": claudeAdapter,
     codex: codexAdapter,
+    antigravity: antigravityAdapter,
     pi: piAdapter,
     omp: ompAdapter,
     "omp-tui": ompTuiAdapter,
@@ -3651,6 +3675,7 @@ export async function createHerdrAppProviders(opts: {
   spawnFn?: typeof spawn;
 }): Promise<{
   resolve: (target: { appHome?: string }) => import("./domain/terminal/herdr-app-provider.js").HerdrAppProvider | null;
+  rebindSeat: (seat: string, fromAddress: string, toAddress: string) => void;
   recovered: Promise<void>;
   stop: () => void;
 }> {
@@ -3722,12 +3747,17 @@ export async function createHerdrAppProviders(opts: {
       } catch { /* an unreadable journal stays as it is; an open of that app home reports it */ }
     }
   })();
+  const rebindSeat = (seat: string, fromAddress: string, toAddress: string) => {
+    for (const provider of providers.values()) {
+      void provider.rebindDirectTerminal(seat, fromAddress, toAddress).catch(() => {});
+    }
+  };
   const stop = () => {
     stopped = true;
     watch.stop();
     for (const provider of providers.values()) provider.stop();
   };
-  return { resolve, recovered, stop };
+  return { resolve, rebindSeat, recovered, stop };
 }
 
 /** Watch `hc events` for this daemon's viewer terminals, retrying after exit or a spawn error. */

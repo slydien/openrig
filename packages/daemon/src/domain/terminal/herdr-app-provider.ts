@@ -136,8 +136,12 @@ export function viewerArgv(pane: Pick<ComposedPane, "attachArgv" | "paneCommand"
 }
 
 /** A viewer's argv in herdr-core placement: an interactive local pane runs its writable tile at once (`CORE_WRAPPER`);
- *  remote and read-only panes run as `viewerArgv` runs them, and a tile shape this code can't read still takes no input. */
-export function coreViewerArgv(pane: Pick<ComposedPane, "attachArgv" | "paneCommand" | "readOnly">, nonce: string): string[] {
+ *  a direct herdr-core seat runs `hc attach <addr>` inside a viewer wrapper (never attaching herdr.space/tab to the seat
+ *  itself); remote and read-only panes run as `viewerArgv` runs them, and a tile shape this code can't read still takes no input. */
+export function coreViewerArgv(pane: Pick<ComposedPane, "attachArgv" | "directTerminal" | "paneCommand" | "readOnly">, nonce: string): string[] {
+  if (pane.directTerminal && !pane.readOnly && pane.attachArgv?.length) {
+    return ["/bin/sh", "-c", VIEWER_WRAPPER, "openrig-viewer", nonce, ...pane.attachArgv];
+  }
   if (!pane.attachArgv || pane.readOnly || !readOnlyTile(pane.attachArgv)) return viewerArgv(pane, nonce);
   return ["/bin/sh", "-c", CORE_WRAPPER, "openrig-viewer", nonce, ...pane.attachArgv];
 }
@@ -403,7 +407,7 @@ export class HerdrAppProvider implements TerminalProvider {
             changed = true;
             notes.push(`${viewer.label}: its viewer ended outside OpenRig; its cell now says so.`);
           }
-        } else if (inCore && Array.isArray(seen.record.argv) && JSON.stringify(seen.record.argv) !== JSON.stringify(viewer.argv)) {
+        } else if (!viewer.direct && inCore && Array.isArray(seen.record.argv) && JSON.stringify(seen.record.argv) !== JSON.stringify(viewer.argv)) {
           // herdr-core gives a kept terminal whose program it lost (a core restart, a reboot) a shell in the same place,
           // with the same address: no longer this viewer. It's left running and never typed into.
           viewer.state = "replaced";
@@ -470,7 +474,24 @@ export class HerdrAppProvider implements TerminalProvider {
         source: { view: view.id, page: index }, createdAt: this.now(), ...(view.columns ? { columns: view.columns } : {}),
         viewers: page.map((pane) => {
           const nonce = this.nonce();
-          const cell = cellFor(id, pane, nonce, null);
+          const cell = cellFor(id, pane, nonce, pane.directTerminal ?? null);
+          if (pane.directTerminal && !pane.readOnly) {
+            // Direct herdr-core seat mount: render the seat's terminal address directly in the layout block.
+            // No viewer wrapper is spawned, no gate is needed, and closing the view NEVER kills the seat.
+            return {
+              cellId: cell.id,
+              seat: pane.seat,
+              label: pane.label,
+              ...(pane.runtime ? { runtime: pane.runtime } : {}),
+              nonce,
+              argv: [],
+              readOnly: false,
+              attach: "local" as const,
+              direct: true as const,
+              terminal: pane.directTerminal,
+              state: "live" as const,
+            };
+          }
           const interactive = !!pane.attachArgv && !pane.readOnly;
           const gated = interactive && !!readOnlyTile(pane.attachArgv!);
           if (interactive && !gated) unshaped.push(pane.label);
@@ -544,7 +565,7 @@ export class HerdrAppProvider implements TerminalProvider {
         source: { view: view.id, page: index }, createdAt: this.now(), placement: "core" as const, ...(view.columns ? { columns: view.columns } : {}),
         viewers: page.map((pane) => {
           const nonce = this.nonce();
-          if (pane.attachArgv && !pane.readOnly && !readOnlyTile(pane.attachArgv)) unshaped.push(pane.label);
+          if (pane.attachArgv && !pane.readOnly && !pane.directTerminal && !readOnlyTile(pane.attachArgv)) unshaped.push(pane.label);
           return { cellId: cellId(id, pane.seat, nonce), seat: pane.seat, label: pane.label, ...(pane.runtime ? { runtime: pane.runtime } : {}),
             nonce, argv: tabLabelledArgv(coreViewerArgv(pane, nonce), pane.label), readOnly: pane.readOnly,
             attach: pane.attachArgv ? "local" as const : "remote" as const, terminal: null, state: "planned" as const };
@@ -572,11 +593,12 @@ export class HerdrAppProvider implements TerminalProvider {
     };
   }
 
-  /** Starts every viewer of these views, in order; the journal records each outcome. */
+  /** Starts every viewer of these views, in order; direct seat mounts are already live and skipped. */
   private async startAll(views: ViewRecord[]): Promise<{ failed: string[]; firstReason?: string }> {
     const failed: string[] = [];
     let firstReason: string | undefined;
     for (const record of views) for (const viewer of record.viewers) {
+      if (viewer.direct && viewer.terminal && viewer.state === "live") continue;
       const started = await this.startViewer(record, viewer);
       if ("address" in started) { viewer.terminal = started.address; viewer.state = "live"; }
       else {
@@ -739,6 +761,9 @@ export class HerdrAppProvider implements TerminalProvider {
     const since = this.now();
     let touchesLayout = false;
     const take = (view: ViewRecord) => (viewer: ViewerRecord) => {
+      // Fleet-safety rail: a direct herdr-core seat mount belongs to the seat, NEVER to the view.
+      // Closing or rolling back the view removes the layout block only and NEVER kills the seat terminal.
+      if (viewer.direct) return;
       const placement = view.placement === "core" ? { placement: "core" as const } : {};
       if (viewer.terminal && viewer.state === "live") {
         removals.push({ terminal: viewer.terminal, seat: viewer.seat, cellId: viewer.cellId, nonce: viewer.nonce, argv: viewer.argv, since, ...placement });
@@ -824,6 +849,27 @@ export class HerdrAppProvider implements TerminalProvider {
   /** Removes a viewer's gate file once the viewer is gone. */
   private async closeGate(nonce: string): Promise<void> {
     await rm(this.gatePath(nonce), { force: true }).catch(() => {});
+  }
+
+  /** Rebind any direct herdr-core seat cell whose terminal address changed (e.g. handover/respawn) and rewrite the layout. */
+  rebindDirectTerminal(seat: string, fromAddress: string, toAddress: string): Promise<boolean> {
+    return this.serial(async () => {
+      const state = await this.deps.files.load();
+      let updated = false;
+      for (const view of state.views) {
+        if (view.placement === "core") continue;
+        for (const viewer of view.viewers) {
+          if (viewer.direct && viewer.seat === seat && (viewer.terminal === fromAddress || viewer.state === "ended")) {
+            viewer.terminal = toAddress;
+            viewer.state = "live";
+            updated = true;
+          }
+        }
+      }
+      if (!updated) return false;
+      await this.write(state);
+      return true;
+    });
   }
 
   /** Ends a viewer only when the journal, its labels and its exact argv all say it is this OpenRig's. `kept`: still

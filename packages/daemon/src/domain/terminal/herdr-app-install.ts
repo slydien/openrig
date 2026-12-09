@@ -16,8 +16,24 @@ import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "no
 import path from "node:path";
 
 export const SHIPPED_MODS_DIR = path.resolve(import.meta.dirname, "../../../assets/herdr-app/mods");
+export const SHIPPED_LAYOUTS_DIR = path.resolve(import.meta.dirname, "../../../assets/herdr-app/layouts");
 /** The mods a Rig-layout view needs; every mods folder has them. */
 export const RIG_MODS = ["rig-strip", "rig-cell-header", "rig-pad", "rig-ended"] as const;
+/** Ground-up native OpenRig Mission Control mods shipped for `layouts/openrig.json`. */
+export const OPENRIG_MC_MODS = [
+  "openrig-topbar",
+  "openrig-fleet",
+  "openrig-pulse",
+  "openrig-drawer-tabs",
+  "openrig-inbox",
+  "openrig-queue",
+  "openrig-inspector",
+  "openrig-seat-header",
+  "openrig-launcher",
+  "openrig-seat-menu",
+  "openrig-crash-cart",
+] as const;
+export const OPENRIG_MC_LAYOUT = "openrig";
 
 /** The regular files directly in a mod folder. */
 async function shippedFiles(dir: string): Promise<Map<string, string>> {
@@ -79,9 +95,12 @@ export interface ModInstallResult {
 /** What OpenRig recorded per mod: the hash of its own files, and their names. */
 type ManifestEntry = { hash: string; files: string[] };
 
-export async function installRigMods(appHome: string, opts: { shippedDir?: string; check?: boolean } = {}): Promise<ModInstallResult> {
+export async function installRigMods(
+  appHome: string,
+  opts: { shippedDir?: string; check?: boolean; mods?: readonly string[] } = {},
+): Promise<ModInstallResult> {
   const shippedDir = opts.shippedDir ?? SHIPPED_MODS_DIR;
-  const names: readonly string[] = [...RIG_MODS];
+  const names: readonly string[] = opts.mods ? [...opts.mods] : [...RIG_MODS];
   const manifestPath = path.join(appHome, "openrig", "mods.json");
   let manifest: Record<string, unknown> = {};
   try {
@@ -168,4 +187,91 @@ export function describeModInstall(r: ModInstallResult): string {
   const parts = [r.installed.length ? `installed ${r.installed.join(", ")}` : "", r.updated.length ? `updated ${r.updated.join(", ")}` : "",
     r.unchanged.length ? `${r.unchanged.length} already current` : "", r.refused.length ? `kept ${r.refused.map((x) => x.name).join(", ")} unchanged` : ""].filter(Boolean);
   return `OpenRig's herdr-app mods: ${parts.join("; ")}.${why ? ` ${why}` : ""}`;
+}
+
+export interface MissionControlInstallResult {
+  ok: boolean;
+  mods: ModInstallResult;
+  layout: {
+    name: string;
+    status: "installed" | "updated" | "unchanged" | "refused" | "missing";
+    reason?: string;
+  };
+}
+
+/**
+ * Install or update the ground-up OpenRig Mission Control suite (`mods/openrig-*` and
+ * `layouts/openrig.json`) into a herdr-app home without overwriting user edits.
+ */
+export async function installOpenRigMissionControl(
+  appHome: string,
+  opts: { shippedModsDir?: string; shippedLayoutsDir?: string; check?: boolean } = {},
+): Promise<MissionControlInstallResult> {
+  const mods = await installRigMods(appHome, {
+    shippedDir: opts.shippedModsDir ?? SHIPPED_MODS_DIR,
+    check: opts.check,
+    mods: OPENRIG_MC_MODS,
+  });
+
+  const shippedLayoutsDir = opts.shippedLayoutsDir ?? SHIPPED_LAYOUTS_DIR;
+  const srcLayout = path.join(shippedLayoutsDir, `${OPENRIG_MC_LAYOUT}.json`);
+  const destLayout = path.join(appHome, "layouts", `${OPENRIG_MC_LAYOUT}.json`);
+  const manifestPath = path.join(appHome, "openrig", "layouts.json");
+
+  let shippedText: string | null = null;
+  try {
+    shippedText = await readFile(srcLayout, "utf8");
+  } catch {
+    return {
+      ok: false,
+      mods,
+      layout: { name: OPENRIG_MC_LAYOUT, status: "missing", reason: `${srcLayout} is missing from OpenRig.` },
+    };
+  }
+  const shippedHash = createHash("sha256").update(shippedText).digest("hex");
+
+  let layoutManifest: Record<string, { hash?: string }> = {};
+  try {
+    const parsed = JSON.parse(await readFile(manifestPath, "utf8")) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      layoutManifest = parsed as Record<string, { hash?: string }>;
+    }
+  } catch { /* first install */ }
+
+  let destStatus: MissionControlInstallResult["layout"] = { name: OPENRIG_MC_LAYOUT, status: "installed" };
+  const destInfo = await lstat(destLayout).catch(() => null);
+  if (destInfo?.isSymbolicLink()) {
+    destStatus = { name: OPENRIG_MC_LAYOUT, status: "refused", reason: `${destLayout} is a symlink; left unchanged.` };
+  } else if (destInfo && !destInfo.isFile()) {
+    destStatus = { name: OPENRIG_MC_LAYOUT, status: "refused", reason: `${destLayout} is not a regular file; left unchanged.` };
+  } else if (destInfo?.isFile()) {
+    const existingText = await readFile(destLayout, "utf8");
+    const existingHash = createHash("sha256").update(existingText).digest("hex");
+    if (existingHash === shippedHash) {
+      destStatus = { name: OPENRIG_MC_LAYOUT, status: "unchanged" };
+    } else if (layoutManifest[OPENRIG_MC_LAYOUT]?.hash === existingHash) {
+      destStatus = { name: OPENRIG_MC_LAYOUT, status: "updated" };
+    } else {
+      destStatus = {
+        name: OPENRIG_MC_LAYOUT,
+        status: "refused",
+        reason: `${destLayout} was edited outside OpenRig; left unchanged.`,
+      };
+    }
+  }
+
+  if (!opts.check && (destStatus.status === "installed" || destStatus.status === "updated")) {
+    await mkdir(path.dirname(destLayout), { recursive: true });
+    await writeFileAtomic(destLayout, shippedText);
+    await mkdir(path.dirname(manifestPath), { recursive: true });
+    layoutManifest[OPENRIG_MC_LAYOUT] = { hash: shippedHash };
+    await writeFileAtomic(manifestPath, `${JSON.stringify(layoutManifest, null, 2)}\n`);
+  } else if (!opts.check && destStatus.status === "unchanged") {
+    await mkdir(path.dirname(manifestPath), { recursive: true });
+    layoutManifest[OPENRIG_MC_LAYOUT] = { hash: shippedHash };
+    await writeFileAtomic(manifestPath, `${JSON.stringify(layoutManifest, null, 2)}\n`);
+  }
+
+  const layoutOk = destStatus.status !== "missing" && (!opts.check || destStatus.status === "unchanged");
+  return { ok: mods.ok && layoutOk, mods, layout: destStatus };
 }

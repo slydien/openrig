@@ -1,0 +1,278 @@
+// OpenRig Needs You Inbox: native triage for permission prompts, structured
+// operator questions, and escalations. Supports one-click Approve/Deny,
+// free-text reply via InputState, and `openrig-inbox.next` keyboard shortcut.
+import { View, div } from "gpui-kit";
+import { Input, InputState, h_flex, v_flex } from "gpui-base";
+import { checking, exec, nextCommand, notify, run, setShared, shared, theme } from "herdr";
+
+async function daemonPost(path, body) {
+  const conn = shared("openrig.conn") || { baseUrl: "http://127.0.0.1:4242", token: null, machine: null };
+  const url = `${String(conn.baseUrl || "http://127.0.0.1:4242").replace(/\/+$/, "")}${path}`;
+  const headers = { Accept: "application/json", "Content-Type": "application/json" };
+  if (conn.token) headers["Authorization"] = `Bearer ${conn.token}`;
+  const raw = JSON.stringify(body ?? {});
+  if (conn.machine) {
+    const args = ["-fsS", "--max-time", "6", "-X", "POST", "--data-raw", raw];
+    for (const [k, v] of Object.entries(headers)) args.push("-H", `${k}: ${v}`);
+    args.push(url);
+    const r = await exec("curl", args, { on: conn.machine, timeout: 7500 });
+    return { ok: r.code === 0, error: r.code === 0 ? null : (r.stderr || r.stdout || `exit ${r.code}`).trim() };
+  }
+  const resp = await fetch(url, { method: "POST", headers, body: raw });
+  if (resp.ok) return { ok: true, error: null };
+  return { ok: false, error: (await resp.text()) || `HTTP ${resp.status}` };
+}
+
+export default class OpenRigInbox extends View {
+  init(_props, cx) {
+    this.selectedIndex = 0;
+    this.busyId = null;
+    this.replyInput = InputState.new({ placeholder: "Type reply to escalation…" });
+    if (checking()) return;
+
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const cmd = await nextCommand();
+        if (cmd === "next") {
+          const items = (shared("openrig.state") || {}).needsYou || [];
+          if (items.length > 0) {
+            this.selectedIndex = (this.selectedIndex + 1) % items.length;
+            run("layout.show", { id: "openrig-drawer" });
+            run("layout.select", { stack: "openrig-drawer", child: "openrig-inbox" });
+          }
+          cx.notify();
+        }
+      }
+    });
+  }
+
+  async close() {
+    this.replyInput?.release?.();
+  }
+
+  decidePermission(item, decision, cx) {
+    const askId = item.askId || item.id;
+    if (!askId || this.busyId) return;
+    this.busyId = askId;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const res = await daemonPost(`/api/activity/permission-requests/${encodeURIComponent(askId)}/decide`, {
+          decision,
+        });
+        if (!res.ok) notify({ title: "Decision failed", body: res.error || "Unknown error", level: "error" });
+        else setShared("openrig.refresh", Date.now());
+      } finally {
+        this.busyId = null;
+        cx.notify();
+      }
+    });
+  }
+
+  sendReply(item, text, cx) {
+    const body = String(text || "").trim();
+    if (!body || this.busyId) return;
+    const id = item.id || item.qitemId || item.askId || "reply";
+    this.busyId = id;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const res = await daemonPost("/api/mission-control/action", {
+          action: "reply",
+          itemId: item.id || item.qitemId,
+          seat: item.seat || item.sender,
+          message: body,
+        });
+        if (!res.ok) notify({ title: "Reply failed", body: res.error || "Unknown error", level: "error" });
+        else {
+          this.replyInput.set_value("");
+          setShared("openrig.refresh", Date.now());
+        }
+      } finally {
+        this.busyId = null;
+        cx.notify();
+      }
+    });
+  }
+
+  render() {
+    const t = theme();
+    const snap = shared("openrig.state") || {};
+    const items = snap.needsYou || [];
+    const seats = snap.seats || [];
+    const seatByName = new Map(seats.map((s) => [s.sessionName, s]));
+
+    if (items.length === 0) {
+      return v_flex()
+        .id("openrig-inbox-empty")
+        .size_full()
+        .bg(t.surface)
+        .p(16)
+        .gap(6)
+        .child(div().text_size(13).font_semibold().text_color(t.foreground).child("All clear"))
+        .child(
+          div()
+            .text_size(12)
+            .text_color(t.muted)
+            .child(snap.connected ? "No permissions, questions, or escalations need you right now." : "Daemon offline."),
+        );
+    }
+
+    const activeIdx = Math.min(this.selectedIndex, items.length - 1);
+    const activeItem = items[activeIdx];
+
+    return v_flex()
+      .id("openrig-inbox-root")
+      .size_full()
+      .bg(t.surface)
+      .overflow_y_scrollbar()
+      .p(10)
+      .gap(8)
+      .children(
+        items.map((item, idx) => {
+          const id = String(item.id || item.askId || item.qitemId || idx);
+          const isPermission = item.kind === "permission" || Boolean(item.askId);
+          const seatName = item.seat || item.sender || "";
+          const seatObj = seatByName.get(seatName);
+          const isSelected = idx === activeIdx;
+
+          return v_flex()
+            .id(`inbox-${id}`)
+            .p(10)
+            .gap(6)
+            .rounded(8)
+            .bg(t.background)
+            .border(1)
+            .border_color(isSelected ? t.accent : t.border)
+            .on_click((_e, cx) => {
+              this.selectedIndex = idx;
+              if (seatName) setShared("openrig.selectedSeat", seatName);
+              cx.notify();
+            })
+            .child(
+              h_flex()
+                .items_center()
+                .justify_between()
+                .gap(6)
+                .child(div().text_size(11).font_semibold().text_color(t.blocked).child(isPermission ? "▲ PERMISSION" : "▲ NEEDS YOU"))
+                .when(Boolean(seatName), (el) =>
+                  el.child(div().text_size(11).text_color(t.muted).truncate().child(seatName)),
+                ),
+            )
+            .child(
+              div()
+                .text_size(12)
+                .font_medium()
+                .text_color(t.foreground)
+                .child(item.title || item.summary || item.question || item.command || "Action required"),
+            )
+            .when(Boolean(item.detail || item.reason), (el) =>
+              el.child(div().text_size(11).text_color(t.muted).child(String(item.detail || item.reason))),
+            )
+            .child(
+              h_flex()
+                .gap(6)
+                .items_center()
+                .when(isPermission, (el) =>
+                  el
+                    .child(
+                      div()
+                        .id(`approve-${id}`)
+                        .px(10)
+                        .h(26)
+                        .flex()
+                        .items_center()
+                        .rounded(6)
+                        .bg(t.done)
+                        .text_color(t.solid_foreground || t.foreground)
+                        .text_size(11)
+                        .font_semibold()
+                        .on_click((e, cx) => {
+                          e.stop_propagation?.();
+                          this.decidePermission(item, "allow", cx);
+                        })
+                        .child("Approve"),
+                    )
+                    .child(
+                      div()
+                        .id(`deny-${id}`)
+                        .px(10)
+                        .h(26)
+                        .flex()
+                        .items_center()
+                        .rounded(6)
+                        .bg(t.blocked)
+                        .text_color(t.solid_foreground || t.foreground)
+                        .text_size(11)
+                        .font_semibold()
+                        .on_click((e, cx) => {
+                          e.stop_propagation?.();
+                          this.decidePermission(item, "deny", cx);
+                        })
+                        .child("Deny"),
+                    ),
+                )
+                .when(Boolean(seatObj?.herdrAddress), (el) =>
+                  el.child(
+                    div()
+                      .id(`jump-${id}`)
+                      .px(8)
+                      .h(26)
+                      .flex()
+                      .items_center()
+                      .rounded(6)
+                      .bg(t.raised)
+                      .text_color(t.foreground)
+                      .text_size(11)
+                      .on_click(() => run("pane.focus", { terminal: seatObj.herdrAddress }))
+                      .child("Jump"),
+                  ),
+                ),
+            );
+        }),
+      )
+      .when(Boolean(activeItem && !(activeItem.kind === "permission" || activeItem.askId)), (el) =>
+        el.child(
+          v_flex()
+            .mt(4)
+            .p(8)
+            .gap(6)
+            .rounded(8)
+            .bg(t.chrome)
+            .border(1)
+            .border_color(t.border)
+            .child(div().text_size(11).font_semibold().text_color(t.muted).child("Reply"))
+            .child(
+              Input.new(this.replyInput)
+                .px(8)
+                .py(6)
+                .rounded(6)
+                .bg(t.background)
+                .border(1)
+                .border_color(t.input || t.border)
+                .text_color(t.foreground)
+                .text_size(12),
+            )
+            .child(
+              h_flex()
+                .justify_end()
+                .child(
+                  div()
+                    .id("inbox-send-reply")
+                    .px(10)
+                    .h(26)
+                    .flex()
+                    .items_center()
+                    .rounded(6)
+                    .bg(t.solid)
+                    .text_color(t.solid_foreground)
+                    .text_size(11)
+                    .font_semibold()
+                    .on_click((_e, cx) => this.sendReply(activeItem, this.replyInput.value(), cx))
+                    .child("Send reply"),
+                ),
+            ),
+        ),
+      );
+  }
+}

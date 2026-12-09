@@ -50,6 +50,8 @@ export interface ViewMemberInput {
   label: string;
   /** The tmux session to attach to (may be null if the seat has no tmux binding). */
   tmuxSession: string | null;
+  /** Live herdr-core terminal address when this seat runs on the herdr-core backend. */
+  herdrCoreAddress?: string | null;
   /** Structured host id when remote; null for a local seat. */
   host: string | null;
   /** View-only / cross-rig membership → read-only (`-r`) attach. */
@@ -209,6 +211,34 @@ export function composeView(
         host: null,
         reason: `tmux session ${m.tmuxSession} is not alive`,
       });
+      continue;
+    }
+    if (m.herdrCoreAddress) {
+      const addr = m.herdrCoreAddress;
+      if (m.readOnly) {
+        const attachArgv = ["hc", "attach", "--observe", addr];
+        opened.push({
+          seat: m.seat,
+          ...(m.runtime ? { runtime: m.runtime } : {}),
+          label: m.label,
+          paneCommand: attachArgv.map(shellQuote).join(" "),
+          recoveryCommand: `hc attach --observe ${shellQuote(addr)}`,
+          attachArgv,
+          readOnly: true,
+        });
+      } else {
+        const attachArgv = ["hc", "attach", addr];
+        opened.push({
+          seat: m.seat,
+          ...(m.runtime ? { runtime: m.runtime } : {}),
+          label: m.label,
+          paneCommand: attachArgv.map(shellQuote).join(" "),
+          recoveryCommand: `hc attach ${shellQuote(addr)}`,
+          attachArgv,
+          directTerminal: addr,
+          readOnly: false,
+        });
+      }
       continue;
     }
     const attachArgv = ctx.pinWritableSeats && !m.readOnly

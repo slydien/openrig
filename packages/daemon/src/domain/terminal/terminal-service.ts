@@ -250,6 +250,8 @@ export interface TerminalServiceDeps {
   resolveHost(id: string): HostEntry | null;
   /** Local liveness refine — has-session for a local tmux session; remote members are not probed here. */
   hasSession(tmuxSession: string): Promise<boolean> | boolean;
+  /** Resolve a live seat's direct herdr-core terminal address when running on the herdr-core backend. */
+  resolveHerdrCoreAddress?(sessionName: string): Promise<string | null> | string | null;
   /**
    * The tmux executable the daemon itself resolves, for local pane commands (#707). Only an
    * absolute path is used; anything else, or no resolver, keeps the bare `tmux` token.
@@ -1272,7 +1274,11 @@ export class TerminalService {
     const out: ViewMemberInput[] = [];
     for (const m of members) {
       if (m.host === null && m.tmuxSession) {
-        out.push({ ...m, alive: await this.deps.hasSession(m.tmuxSession) });
+        const alive = await this.deps.hasSession(m.tmuxSession);
+        const herdrCoreAddress = alive && this.deps.resolveHerdrCoreAddress
+          ? await this.deps.resolveHerdrCoreAddress(m.tmuxSession)
+          : m.herdrCoreAddress ?? null;
+        out.push({ ...m, alive, ...(herdrCoreAddress ? { herdrCoreAddress } : {}) });
       } else {
         out.push(m);
       }

@@ -118,6 +118,15 @@ system-clipboard copy works immediately (it's server-wide).
 - **Coming back to a view:** each `rig terminal open <view> --provider herdr` adds a new workspace,
   numbered when the name is taken (`<view> (2)`). To come back, focus the view's open space in Herdr.
   From inside Herdr, `rig terminal open <view> --window` focuses a matching space with live tiles
+
+## Native herdr-core seat backend & Mission Control layout (`openrig`)
+
+OpenRig defaults to **`herdr-core` (`hc`)** as its seat PTY backend (`terminal.backend = "herdr-core"`, opt-in fallback `terminal.backend = "tmux"` or `OPENRIG_TERMINAL_BACKEND=tmux`):
+
+- **Direct terminal mounting:** When a seat runs in `herdr-core`, interactive `herdr-app` views mount `{ "terminal": "<hc-addr>" }` directly with zero nested `tmux attach`. Read-only views run `hc attach --observe <hc-addr>` so keystrokes never reach the seat.
+- **Fleet safety rail preserved:** Managed OpenRig seats carry `openrig.*` labels only (never `herdr.space` / `herdr.tab`). Closing a layout view or floating seat window removes the block/overlay only and never kills the seat terminal.
+- **Native Mission Control layout:** `packages/daemon/assets/herdr-app/layouts/openrig.json` plus `mods/openrig-*` provide a ground-up Mission Control UI in `herdr-app` (Fleet sidebar with Antigravity/Claude/Codex/Pi icons, six-lane Mission Pulse board, Needs You approval Inbox, Queue & Rig Chatroom, Seat Inspector, Rig Launcher, and Crash Cart).
+- **Antigravity CLI runtime:** Seats can run on Google Antigravity CLI (`runtime: "antigravity"`, CLI alias `agy`), with native hook telemetry and `floor` / `auto` / `full_bypass` permission postures.
   instead of adding one.
 - **After a Herdr server restart or update** (without `--handoff`), Herdr restores the layout and
   labels. A tile reattaches when Herdr took its restart command at open (Herdr 0.9.2 or later). The

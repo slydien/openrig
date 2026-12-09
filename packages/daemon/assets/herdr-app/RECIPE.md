@@ -1,0 +1,43 @@
+# OpenRig Mission Control
+
+A ground-up native Herdr layout for OpenRig multi-agent fleets powered directly by `herdr-core` (`hc`). Operators monitor every rig, pod, and seat (including Antigravity CLI, Claude Code, Codex, and Pi) in one native GPUI window: a left Fleet tree, a central stage switching between the six-lane Mission Pulse board and active terminals, and a right Mission Drawer for Needs You approvals, Queue & Rig Chatroom, and Seat Inspector—plus non-destructive pop-out seat windows.
+
+## What you see
+
+- **Top bar (`openrig-topbar`, 38 px, `chrome`):** OpenRig connection dot (`done` when connected, `blocked` when offline), stage switcher pills (`Pulse` / `Terminals`), live seat counter, clickable `▲ N needs you` escalation pill, machine selector (`host: local` or any connected `hc` machine such as `ai-dev`), `+ Rig` primary button (`solid`), and `Drawer` toggle.
+- **Left fleet sidebar (`openrig-fleet`, 268 px resizable, collapsible to 56 px rail):** Collapsible Rigs → Seats hierarchy showing each seat's live status glyph, runtime icon (`icons/antigravity.svg`, `icons/claude.svg`, `icons/codex.svg`, `icons/pi.svg`), logical ID, `◌ parked with baton` sub-label when parked, and context usage percentage. Below the rigs sits an optional `HERDR SPACES` section (toggled by the `show_herdr_spaces` layout option).
+- **Center stage (`openrig-stage`, weight 3):** Stack switching between:
+  - `openrig-pulse`: Six-lane Mission Pulse board (`▲ NEEDS YOU`, `◌ PARKED WITH BATON`, `⧗ BLOCKED`, `● NOW`, `✓ JUST FINISHED`, `○ UP NEXT`) on `canvas` with `surface` cards.
+  - `openrig-tabs`: Standard Herdr `{ "tab": "active" }` terminal surface with 8 px gap (4 px in compact density) and `pane` headers.
+- **Right mission drawer (`openrig-drawer`, 372 px resizable, 36 px `openrig-drawer-tabs` header):** Stack switching between:
+  - `openrig-inbox`: Permission Approve/Deny cards and inline `InputState` escalation reply box.
+  - `openrig-queue`: Queue ledger with inline `POST /api/queue/create` input and per-rig Chatroom tab.
+  - `openrig-inspector`: Selected seat metadata, runtime switcher (`antigravity`, `claude`, `codex`, `pi`), `Pop out` / `Interrupt` / `Handover` / `Restart` buttons, and a live 10-line `terminalRows()` tail.
+
+## How it behaves
+
+- **Status states:** `working` renders a native `.frames` braille spinner in `theme().working`; `blocked` renders a native `.loop("opacity")` dot in `theme().blocked`; `done` renders a steady dot in `theme().done`; `idle` renders a steady dot in `theme().idle`.
+- **Clicks & windows:** Clicking a seat in `openrig-fleet` or `openrig-pulse` opens or raises a floating `kind: "window"` overlay containing `openrig-seat-header` (32 px) over `{ "terminal": "<hc-addr>" }`. Closing that window calls `closeOverlay` only—never `terminal.kill`—so the seat keeps running in `herdr-core`. Right-clicking a seat opens `openrig-seat-menu`.
+- **Keys (`keys.openrig.json`, section `layout:openrig`):** `alt-1` Pulse, `alt-2` Terminals, `alt-3` Inbox, `alt-4` Queue & Chat, `alt-5` Inspector, `ctrl-shift-b` toggle fleet sidebar, `ctrl-shift-i` toggle drawer, `ctrl-shift-j` next Needs You item (`openrig-inbox.next`), `ctrl-shift-n` open Rig Launcher (`openrig-launcher`). Inside `openrig-fleet`, `j`/`k` move selection, `Enter` pops out the seat window, and `l`/`Right` hands focus to the stage via `pane.go`.
+- **Alerts & power:** Only `openrig-topbar` polls the OpenRig daemon (every 3 s, paused automatically when `window()?.visible === false` and refreshed on return). New escalations update the Dock badge (`setBadge`), window title (`setWindowTitle`), post a `notify()` toast, and optionally play `playSound("blocked")`.
+
+## Built from
+
+- **Layout:** `layouts/openrig.json` with root options `sidebar_mode`, `drawer_mode`, `show_herdr_spaces`, `sound_on_escalation`, and `wall_density`.
+- **Mods (`mods/openrig-*/`):** `openrig-topbar` (with `bridge.js`), `openrig-fleet`, `openrig-pulse`, `openrig-drawer-tabs`, `openrig-inbox`, `openrig-queue`, `openrig-inspector`, `openrig-seat-header`, `openrig-launcher`, `openrig-seat-menu`, `openrig-crash-cart`.
+- **Shipped mods & icons used:** `pane` header inside `openrig-tabs`; built-in `icons/antigravity.svg`, `icons/claude.svg`, `icons/codex.svg`, `icons/pi.svg`.
+- **Herdr APIs & commands:** `exec` (`curl` on remote machines, `rig daemon start` in Crash Cart), `readTextFile` (`~/.openrig/daemon.json`), `fetch` (local daemon), `terminals()`, `agents()`, `spaces()`, `machines()`, `focused()`, `terminalRows()`, `setAgentOrder()`, `openOverlay()`, `closeOverlay()`, `pickFolder()`, `notify()`, `playSound()`, `setBadge()`, `setWindowTitle()`, `shared()` / `setShared()`, `layoutOptions()`, `window()?.visible`, `checking()`, `nextCommand()`, and commands `layout.select`, `layout.toggle`, `layout.show`, `layout.hide`, `pane.focus`, `pane.go`, `space.select`, `terminal.send_key`, `mod.open`.
+
+## Watch out
+
+- **Remote daemon discovery:** When `herdr-app` runs on macOS and OpenRig runs on a remote Linux host (e.g., `ai-dev`) connected via `hc`, click `host: local` in the top bar to switch to that machine; `openrig-topbar` reads `~/.openrig/daemon.json` and sends daemon HTTP requests via `exec("curl", ..., { on: machine })` so no port forwarding is required.
+- **Fleet safety rail:** Managed OpenRig seats must never receive `herdr.space` / `herdr.tab` labels; always view them via layout `{ "terminal": "<addr>" }` blocks or `openOverlay({ kind: "window" })` so closing a tab or window never terminates an active agent.
+- **Check mode:** Every mod with background or I/O setup guards `if (checking()) return;` so `herdr-app check` stays side-effect-free.
+
+## Done when
+
+1. Every `mods/openrig-*/main.js` passes `herdr-app check <mod-dir>` with exit 0.
+2. Switching to `layout.switch {"name":"openrig"}` loads cleanly with zero `layout.error`.
+3. Selecting the host running OpenRig daemon shows live rigs and seats in `openrig-fleet` and `openrig-pulse`.
+4. Clicking a live seat opens a floating window with live terminal I/O; closing the floating window leaves `hc ls` showing the seat still `live`.
+5. Approving/denying a permission request in `openrig-inbox` calls `POST /api/activity/permission-requests/:askId/decide` and clears the Dock badge.

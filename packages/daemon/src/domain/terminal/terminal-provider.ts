@@ -36,6 +36,8 @@ export interface ComposedPane {
   recoveryCommand?: string;
   /** The same local attach as an argv, for a provider that reruns it without a shell (a Herdr restart). Absent for an ssh tile. */
   attachArgv?: string[];
+  /** Direct herdr-core terminal address when the seat itself runs in herdr-core (no tmux wrapper needed). */
+  directTerminal?: string;
   /** True when the attach is view-only (`tmux attach -r`) — cross-rig / saved read-only. */
   readOnly: boolean;
   /** Structured host id of a remote (ssh) tile; absent for a local seat. The seat name alone doesn't say which host. */

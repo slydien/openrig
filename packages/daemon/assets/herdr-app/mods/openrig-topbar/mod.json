@@ -1,0 +1,39 @@
+{
+  "place": "none",
+  "palette": [
+    {
+      "title": "OpenRig: Pulse board",
+      "group": "OpenRig",
+      "command": "layout.select",
+      "args": { "stack": "openrig-stage", "child": "openrig-pulse" },
+      "words": "mission control pulse board rigs seats"
+    },
+    {
+      "title": "OpenRig: Active terminals",
+      "group": "OpenRig",
+      "command": "layout.select",
+      "args": { "stack": "openrig-stage", "child": "openrig-tabs" },
+      "words": "terminals tabs panes"
+    },
+    {
+      "title": "OpenRig: Toggle fleet sidebar",
+      "group": "OpenRig",
+      "command": "layout.toggle",
+      "args": { "id": "openrig-fleet" },
+      "words": "sidebar rigs fleet"
+    },
+    {
+      "title": "OpenRig: Toggle mission drawer",
+      "group": "OpenRig",
+      "command": "layout.toggle",
+      "args": { "id": "openrig-drawer" },
+      "words": "drawer inbox queue inspector"
+    },
+    {
+      "title": "OpenRig: Refresh daemon state",
+      "group": "OpenRig",
+      "command": "openrig-topbar.refresh",
+      "words": "reload sync daemon"
+    }
+  ]
+}

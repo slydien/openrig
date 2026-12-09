@@ -1,0 +1,11 @@
+{
+  "place": "none",
+  "palette": [
+    {
+      "title": "OpenRig: Next Needs You item",
+      "group": "OpenRig",
+      "command": "openrig-inbox.next",
+      "words": "triage inbox approve escalation"
+    }
+  ]
+}

@@ -1,0 +1,149 @@
+{
+  "id": "openrig-root",
+  "title": "OpenRig",
+  "type": "column",
+  "background": "canvas",
+  "options": {
+    "sidebar_mode": {
+      "kind": "choice",
+      "label": "Fleet sidebar",
+      "description": "Show full rig/pod/seat tree, compact icon rail, or hide.",
+      "default": "full",
+      "choices": [
+        { "value": "full", "label": "Full tree" },
+        { "value": "rail", "label": "Compact rail" },
+        { "value": "hidden", "label": "Hidden" }
+      ],
+      "set": {
+        "rail": { "openrig-fleet": { "size": { "px": 56 } } },
+        "hidden": { "openrig-fleet": { "hidden": true } }
+      }
+    },
+    "drawer_mode": {
+      "kind": "choice",
+      "label": "Right drawer",
+      "description": "Show the Needs You / Queue / Inspector drawer beside the stage.",
+      "default": "shown",
+      "choices": [
+        { "value": "shown", "label": "Shown" },
+        { "value": "hidden", "label": "Hidden" }
+      ],
+      "set": {
+        "hidden": { "openrig-drawer": { "hidden": true } }
+      }
+    },
+    "show_herdr_spaces": {
+      "kind": "switch",
+      "label": "Show Herdr spaces",
+      "description": "Show ad-hoc Herdr spaces below OpenRig rigs in the fleet sidebar.",
+      "default": true
+    },
+    "sound_on_escalation": {
+      "kind": "switch",
+      "label": "Alert sound on escalation",
+      "description": "Play Herdr's blocked sound when a new Needs You item arrives.",
+      "default": true
+    },
+    "wall_density": {
+      "kind": "choice",
+      "label": "Stage density",
+      "description": "Spacing around terminals and cards on the OpenRig stage.",
+      "default": "comfortable",
+      "choices": [
+        { "value": "compact", "label": "Compact" },
+        { "value": "comfortable", "label": "Comfortable" }
+      ],
+      "set": {
+        "compact": { "openrig-tabs": { "content": { "pane": { "gap": 4 } } } },
+        "comfortable": { "openrig-tabs": { "content": { "pane": { "gap": 8 } } } }
+      }
+    }
+  },
+  "children": [
+    {
+      "id": "openrig-topbar",
+      "type": "block",
+      "size": { "px": 38 },
+      "content": { "mod": "openrig-topbar" }
+    },
+    {
+      "id": "openrig-body",
+      "type": "row",
+      "divider": { "width": 1, "color": "border", "hover": "accent" },
+      "children": [
+        {
+          "id": "openrig-fleet",
+          "type": "block",
+          "size": { "px": 268 },
+          "min": 52,
+          "max": 440,
+          "content": { "mod": "openrig-fleet" }
+        },
+        {
+          "id": "openrig-stage",
+          "type": "stack",
+          "active": "openrig-pulse",
+          "size": { "weight": 3 },
+          "children": [
+            {
+              "id": "openrig-pulse",
+              "type": "block",
+              "content": { "mod": "openrig-pulse" }
+            },
+            {
+              "id": "openrig-tabs",
+              "type": "block",
+              "background": "chrome",
+              "content": {
+                "tab": "active",
+                "pane": {
+                  "gap": 8,
+                  "radius": 6,
+                  "background": "background",
+                  "border": { "width": 1, "color": "border" },
+                  "focus": { "width": 1, "color": "accent" },
+                  "header": {
+                    "content": { "mod": "pane" },
+                    "height": 30,
+                    "position": "top",
+                    "reveal": "always"
+                  },
+                  "lone": false
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "openrig-drawer",
+          "type": "stack",
+          "active": "openrig-inbox",
+          "size": { "px": 372 },
+          "min": 280,
+          "max": 580,
+          "header": {
+            "content": { "mod": "openrig-drawer-tabs", "props": { "stack": "openrig-drawer" } },
+            "height": 36
+          },
+          "children": [
+            {
+              "id": "openrig-inbox",
+              "type": "block",
+              "content": { "mod": "openrig-inbox" }
+            },
+            {
+              "id": "openrig-queue",
+              "type": "block",
+              "content": { "mod": "openrig-queue" }
+            },
+            {
+              "id": "openrig-inspector",
+              "type": "block",
+              "content": { "mod": "openrig-inspector" }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

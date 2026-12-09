@@ -16,6 +16,14 @@ machine, a view can be placed in that machine's herdr-core instead, for a herdr-
 Nothing to install by hand: opening a view installs OpenRig's four mods (rig-strip, rig-cell-header, rig-pad,
 rig-ended) and updates them when OpenRig is updated.
 
+### Native `herdr-core` backend & OpenRig Mission Control layout (`openrig`)
+
+OpenRig defaults to **`herdr-core` (`hc`)** for seat PTYs (`terminal.backend = "herdr-core"`, with `terminal.backend = "tmux"` / `OPENRIG_TERMINAL_BACKEND=tmux` available as an opt-in fallback):
+
+- **Direct mounting (zero tmux nesting):** Interactive local views of `herdr-core`-backed seats render `{ "terminal": "<hc-addr>" }` directly inside `layouts/rig.json` or floating `herdr-app` windows. Closing a view removes the layout block only and never kills the underlying seat terminal. Read-only views attach via `hc attach --observe <hc-addr>`.
+- **Ground-up Mission Control layout (`layouts/openrig.json`):** OpenRig also ships a complete native `herdr-app` Mission Control layout (`packages/daemon/assets/herdr-app/layouts/openrig.json`, `keys.openrig.json`, `RECIPE.md`) and 11 `openrig-*` mods (`openrig-topbar`, `openrig-fleet`, `openrig-pulse`, `openrig-drawer-tabs`, `openrig-inbox`, `openrig-queue`, `openrig-inspector`, `openrig-seat-header`, `openrig-launcher`, `openrig-seat-menu`, `openrig-crash-cart`). `installOpenRigMissionControl(appHome)` installs and updates them atomically without overwriting user edits.
+- **Antigravity CLI (`antigravity` / `agy`):** First-class runtime support alongside Claude Code, Codex, and Pi, with built-in `icons/antigravity.svg` rendering in `openrig-fleet` and runtime switching in `openrig-inspector` / `openrig-launcher`.
+
 - The mods go to `<app home>/mods/rig-*`. The app home is herdr-app's own: `HERDR_APP_HOME`, else
   `$XDG_CONFIG_HOME/herdr-app`, else `~/.config/herdr-app`. `--app-home <dir>` on `rig terminal open` names another.
 - OpenRig owns only the files it ships there (recorded in `<app home>/openrig/mods.json`). An update replaces those

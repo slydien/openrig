@@ -1,0 +1,13 @@
+{
+  "place": "none",
+  "overlay": { "width": 460, "height": 280 },
+  "palette": [
+    {
+      "title": "OpenRig: Crash Cart / Daemon Recovery",
+      "group": "OpenRig",
+      "command": "mod.open",
+      "args": { "name": "openrig-crash-cart" },
+      "words": "crash cart recover daemon restore fleet"
+    }
+  ]
+}

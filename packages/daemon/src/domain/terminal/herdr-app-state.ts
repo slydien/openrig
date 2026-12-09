@@ -31,6 +31,8 @@ export interface ViewerRecord {
   gateUntil?: string;
   /** Local seats run the view's own tile for the seat (openrig-tile); remote seats run their own ssh command. */
   attach: "local" | "remote";
+  /** True when `terminal` is the seat's own herdr-core terminal mounted directly (never kill on view close/rollback). */
+  direct?: true;
   terminal: string | null;
   /** planned: journalled, not confirmed started; start-unknown: hc run outcome unknown; live: its terminal is known; ended: written as an ended cell;
    *  replaced (core placement): herdr-core brought its terminal back as a plain shell, left running and never ended. */
