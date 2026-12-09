@@ -203,6 +203,11 @@
               "content": { "mod": "openrig-queue" }
             },
             {
+              "id": "openrig-prs",
+              "type": "block",
+              "content": { "mod": "openrig-prs" }
+            },
+            {
               "id": "openrig-inspector",
               "type": "block",
               "content": { "mod": "openrig-inspector" }

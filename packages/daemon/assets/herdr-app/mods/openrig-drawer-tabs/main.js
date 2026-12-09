@@ -21,28 +21,29 @@ export default class OpenRigDrawerTabs extends View {
     const active = findNode(layout(), stackId)?.active || "openrig-inbox";
     const snap = shared("openrig.state") || {};
     const needsCount = snap.attentionCount || (snap.needsYou || []).length || 0;
+    const prCount = Number(shared("openrig.prCount") || 0);
 
-    const tab = (id, label, badge) =>
+    const tab = (id, label, badge, badgeBg = t.blocked, badgeFg = t.solid_foreground || t.foreground) =>
       h_flex()
         .id(`dt-${id}`)
-        .px(12)
+        .px(10)
         .h(30)
-        .gap(6)
+        .gap(5)
         .items_center()
         .rounded(7)
         .bg(active === id ? t.selected : t.chrome)
         .text_color(active === id ? t.foreground : t.muted)
         .hover((s) => s.bg(active === id ? t.selected : t.hover).text_color(t.foreground))
         .on_click(() => run("layout.select", { stack: stackId, child: id }))
-        .child(div().text_size(13).font_semibold().child(label))
+        .child(div().text_size(12.5).font_semibold().child(label))
         .when(badge > 0, (el) =>
           el.child(
             div()
-              .px(6)
+              .px(5)
               .py(1)
               .rounded(5)
-              .bg(t.blocked)
-              .text_color(t.solid_foreground || t.foreground)
+              .bg(badgeBg)
+              .text_color(badgeFg)
               .text_size(11)
               .font_semibold()
               .child(String(badge)),
@@ -64,7 +65,8 @@ export default class OpenRigDrawerTabs extends View {
           .gap(4)
           .items_center()
           .child(tab("openrig-inbox", "Inbox", needsCount))
-          .child(tab("openrig-queue", "Queue & Chat", 0))
+          .child(tab("openrig-queue", "Queue", 0))
+          .child(tab("openrig-prs", "PRs", prCount, t.raised, t.foreground))
           .child(tab("openrig-inspector", "Inspector", 0)),
       )
       .child(

@@ -1,0 +1,12 @@
+{
+  "place": "none",
+  "palette": [
+    {
+      "title": "OpenRig: Open Pull Requests (current Space)",
+      "group": "OpenRig",
+      "command": "layout.select",
+      "args": { "stack": "openrig-drawer", "child": "openrig-prs" },
+      "words": "pr pull requests github review ci"
+    }
+  ]
+}
