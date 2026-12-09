@@ -5,6 +5,7 @@ import * as path from "node:path";
 import { execFileSync } from "node:child_process";
 import {
   HerdrCoreAdapter,
+  foregroundCommand,
   isHerdrCoreAddress,
   translateTmuxKeyToHc,
 } from "../src/adapters/herdr-core-adapter.js";
@@ -48,7 +49,7 @@ class FakeHerdrCoreRpc implements HerdrCoreRpcTransport {
         cwd: String(params.cwd ?? "/tmp"),
         exit_code: null,
         finished_ms: null,
-        foreground: { command: "agy", cwd: String(params.cwd ?? "/tmp"), pid: 4000 + this.nextNum },
+        foreground: { name: "agy", argv: ["agy", "--mode", "accept-edits"], cwd: String(params.cwd ?? "/tmp"), pid: 4000 + this.nextNum },
         keep: Boolean(params.keep),
         labels: { ...((params.labels as Record<string, string>) ?? {}) },
         name: (params.name as string) ?? null,
@@ -228,6 +229,43 @@ describe("HerdrCoreAdapter & SeatTerminalBackend", () => {
     expect((await adapter.killSession("dev-build@starter")).ok).toBe(true);
     expect(await adapter.hasSession("dev-build@starter")).toBe(false);
     await adapter.close();
+  });
+
+  it("reports the foreground program from herdr-core's real terminal.get shape, not the pane's shell", async () => {
+    const rpc = new FakeHerdrCoreRpc();
+    const adapter = new HerdrCoreAdapter({ rpc, daemonInstance: "inst-1" });
+    await adapter.createSession("dev-qa@factory", "/workspace/app", {});
+
+    // A live Antigravity seat's `hc get` payload (trimmed): the pane runs /bin/bash, agy is in the foreground,
+    // and herdr-core's Foreground has pid/name/argv/cwd and no `command`.
+    const real = JSON.parse(`{
+      "address": "t1", "argv": ["/bin/bash"], "cols": 200, "rows": 120, "created_ms": 1796851869962,
+      "cwd": "/workspace/app", "exit_code": null, "finished_ms": null,
+      "foreground": {
+        "argv": ["agy", "--mode", "accept-edits", "--settings", "/state/launch-settings.json"],
+        "cwd": "/workspace/app", "name": "agy", "pid": 680228
+      },
+      "keep": true, "labels": {}, "name": null, "parent": null, "pid": 680187, "reason": null,
+      "reported": true, "signal": null, "state": "live", "status": {"app": "antigravity", "state": "idle"},
+      "status_ms": 1796851871249, "title": "ubuntu@ai-dev", "turn": 0
+    }`) as HerdrCoreTerminal;
+    real.labels = { ...rpc.terminals.get("t1")!.labels };
+    rpc.terminals.set("t1", real);
+
+    expect(await adapter.getPaneCommand("dev-qa@factory")).toBe("agy");
+    expect(await adapter.getPanePid("dev-qa@factory")).toBe(680228);
+    const processes = await adapter.readAllPaneProcesses();
+    expect(processes?.get("t1")).toEqual({ pid: 680228, command: "agy", dead: false });
+  });
+
+  it("names the foreground program by OS name, then foreground argv[0], then the terminal's argv[0], as a basename", () => {
+    const claude = ["/home/u/.local/bin/claude", "--session-id", "x"];
+    expect(foregroundCommand({ argv: ["/bin/bash"], foreground: { name: "claude", argv: claude, cwd: "/", pid: 1 } }))
+      .toBe("claude");
+    expect(foregroundCommand({ argv: ["/bin/bash"], foreground: { argv: claude, pid: 1 } })).toBe("claude");
+    expect(foregroundCommand({ argv: ["/bin/bash"], foreground: null })).toBe("bash");
+    expect(foregroundCommand({ argv: ["agy"], foreground: null })).toBe("agy");
+    expect(foregroundCommand({ argv: [], foreground: null })).toBeNull();
   });
 
   it("rebinds terminal address on respawnPane (handover) and notifies listeners", async () => {

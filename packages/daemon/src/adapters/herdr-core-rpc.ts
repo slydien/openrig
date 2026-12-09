@@ -16,8 +16,11 @@ export interface HerdrCoreStatus {
   title?: string;
 }
 
+/** herdr-core's `Foreground` (`hc schema`): the pane's foreground process group leader. It has no `command`. */
 export interface HerdrCoreForeground {
-  command?: string | null;
+  /** Its name as the OS has it (`claude`, `agy`, `bash`), like tmux's pane_current_command. */
+  name?: string | null;
+  argv?: string[] | null;
   cwd?: string | null;
   pid?: number | null;
 }

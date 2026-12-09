@@ -78,6 +78,18 @@ export function isHerdrCoreAddress(value: string): boolean {
   return /^(?:[A-Za-z0-9._-]+\/)?t\d+[a-z]*$/.test(value);
 }
 
+/**
+ * The program in a terminal's foreground, as tmux's pane_current_command would name it: herdr-core's
+ * `foreground.name` (the OS process name), else the basename of the foreground's argv[0], else of the terminal's own
+ * argv[0]. Callers match exact names (`claude`, `agy`, `bash`), so a fallback never returns a path.
+ */
+export function foregroundCommand(term: Pick<HerdrCoreTerminal, "foreground" | "argv">): string | null {
+  const fg = term.foreground;
+  if (fg?.name) return fg.name;
+  const argv0 = fg?.argv?.[0] || term.argv?.[0];
+  return argv0 ? argv0.slice(argv0.lastIndexOf("/") + 1) || null : null;
+}
+
 /** Encode a tmux session option key (`@rigged_session_name`) as a safe herdr-core label key. */
 function optionLabelKey(option: string): string {
   return `openrig.opt.${option.replace(/^@/, "")}`;
@@ -551,9 +563,7 @@ export class HerdrCoreAdapter extends TmuxAdapter implements SeatTerminalBackend
     try {
       const term = await this.rpc.call<HerdrCoreTerminal>("terminal.get", { terminal: addr });
       this.indexTerminal(term);
-      if (term.foreground?.command) return term.foreground.command;
-      if (term.argv?.length) return term.argv[0]!;
-      return null;
+      return foregroundCommand(term);
     } catch {
       return null;
     }
@@ -786,7 +796,7 @@ export class HerdrCoreAdapter extends TmuxAdapter implements SeatTerminalBackend
       for (const term of list) {
         out.set(term.address, {
           pid: term.foreground?.pid ?? term.pid ?? null,
-          command: term.foreground?.command ?? term.argv?.[0] ?? null,
+          command: foregroundCommand(term),
           dead: term.state !== "live",
         });
       }
