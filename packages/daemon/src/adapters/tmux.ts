@@ -1781,6 +1781,8 @@ export class TmuxAdapter {
     serverArgs: readonly string[] = [],
   ) { this.serverArgs = [...serverArgs]; }
 
+  readonly backendKind: "herdr-core" | "tmux" = "tmux";
+
   protected readonly serverArgs: readonly string[];
 
   /** Whether one listing of every pane is unambiguous (pane ids are server-global). */

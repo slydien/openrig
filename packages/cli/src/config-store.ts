@@ -178,6 +178,7 @@ export interface RiggedConfig {
   // twin. Consumed by the daemon NodeLauncher; the CLI carries it for the
   // `rig config get/set terminal.status_bar` surface + twin parity.
   terminal: {
+    backend: "herdr-core" | "tmux";
     statusBar: boolean;
     /** Applied at daemon startup; a live previous server is retained until drained. */
     tmuxServer: "inherit" | "isolated";
@@ -398,6 +399,7 @@ const DEFAULTS = {
   },
   // OPR.0.4.6.02 S1 — inner-tmux status bar OFF at launch by default.
   terminal: {
+    backend: "herdr-core",
     statusBar: false,
     tmuxServer: "inherit",
     historyLimit: 10000,
@@ -593,6 +595,7 @@ export const VALID_KEYS = [
   // OPR.0.4.6.02 S1 — inner-tmux status-bar launch default. ONE static
   // boolean (default off), lockstep with the daemon settings-store twin
   // (the parity test pins both). Flip is future-launches-only (BR-1).
+  "terminal.backend",
   "terminal.status_bar",
   "terminal.tmux_server",
   // The managed ~/.tmux.conf block's history-limit, written by `rig setup`; lockstep with the daemon twin.
@@ -753,6 +756,7 @@ export const ENV_MAP: Record<ValidKey, { primary: string; legacy?: string }> = {
   "snapshots.periodic.interval_seconds": { primary: "OPENRIG_SNAPSHOTS_PERIODIC_INTERVAL_SECONDS" },
   "snapshots.periodic.retention_keep": { primary: "OPENRIG_SNAPSHOTS_PERIODIC_RETENTION_KEEP" },
   // OPR.0.4.6.02 S1 — net-new key; OPENRIG_* primary only (no RIGGED_* legacy).
+  "terminal.backend": { primary: "OPENRIG_TERMINAL_BACKEND" },
   "terminal.status_bar": { primary: "OPENRIG_TERMINAL_STATUS_BAR" },
   "terminal.tmux_server": { primary: "OPENRIG_TMUX_SERVER" },
   "terminal.history_limit": { primary: "OPENRIG_TERMINAL_HISTORY_LIMIT" },
@@ -883,6 +887,7 @@ const KEY_TO_PATH: Record<ValidKey, string[]> = {
   "snapshots.periodic.enabled": ["snapshots", "periodic", "enabled"],
   "snapshots.periodic.interval_seconds": ["snapshots", "periodic", "intervalSeconds"],
   "snapshots.periodic.retention_keep": ["snapshots", "periodic", "retentionKeep"],
+  "terminal.backend": ["terminal", "backend"],
   "terminal.status_bar": ["terminal", "statusBar"],
   "terminal.tmux_server": ["terminal", "tmuxServer"],
   "terminal.history_limit": ["terminal", "historyLimit"],
@@ -1194,6 +1199,11 @@ const KEY_CONSTRAINTS: Partial<Record<ValidKey, (raw: string, coerced: string | 
   "transport.retry_base_ms": retryInteger(120_000),
   "transport.retry_cap_ms": retryInteger(120_000),
   "transport.retry_attempts": retryInteger(20),
+  "terminal.backend": (raw) => {
+    if (raw !== "herdr-core" && raw !== "tmux") {
+      throw new Error(`Invalid value for terminal.backend: must be "herdr-core" or "tmux", got "${raw}"`);
+    }
+  },
   "terminal.tmux_server": (raw) => {
     if (raw !== "inherit" && raw !== "isolated") {
       throw new Error(`Invalid value for terminal.tmux_server: must be "inherit" or "isolated", got "${raw}"`);
@@ -1688,6 +1698,7 @@ export class ConfigStore {
         },
       },
       terminal: {
+        backend: v("terminal.backend") as "herdr-core" | "tmux",
         statusBar: v("terminal.status_bar") as boolean,
         tmuxServer: v("terminal.tmux_server") as "inherit" | "isolated",
         historyLimit: v("terminal.history_limit") as number,

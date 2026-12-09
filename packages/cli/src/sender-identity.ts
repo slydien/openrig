@@ -4,9 +4,25 @@ import type Database from "better-sqlite3";
 import { openLocalDbReadonly } from "./local-db.js";
 
 export type TmuxIdentityReader = (pane: string, option: string) => string | undefined;
+export type HcLabelReader = (terminalId: string) => Record<string, string> | undefined;
 
 /** A busy or wedged tmux server must not hold every queue request: past this, the pane's seat is unresolved. */
 export const TMUX_IDENTITY_TIMEOUT_MS = 1_000;
+
+const readHcLabels: HcLabelReader = (terminalId) => {
+  try {
+    const raw = execFileSync("hc", ["get", "--json", terminalId], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: TMUX_IDENTITY_TIMEOUT_MS,
+    }).trim();
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as { labels?: Record<string, string> };
+    return parsed?.labels && typeof parsed.labels === "object" ? parsed.labels : undefined;
+  } catch {
+    return undefined;
+  }
+};
 
 const readTmuxIdentity: TmuxIdentityReader = (pane, option) => {
   try {
@@ -64,9 +80,17 @@ export function resetSenderSession(): void {
 export function resolveSenderSession(
   tmuxReader: TmuxIdentityReader = readTmuxIdentity,
   isBound: BindingCheck = localBindingIsCurrent,
+  hcReader: HcLabelReader = readHcLabels,
 ): string | undefined {
   const env = readOpenRigEnv("OPENRIG_SESSION_NAME", "RIGGED_SESSION_NAME")?.trim();
   if (env) return env;
+  const hcTerminal = process.env.HC_TERMINAL_ID?.trim();
+  if (hcTerminal) {
+    const labels = hcReader(hcTerminal);
+    const session = labels?.["openrig.seat"]?.trim() || labels?.["openrig.opt.rigged_session_name"]?.trim();
+    const nodeId = labels?.["openrig.node_id"]?.trim() || labels?.["openrig.opt.rigged_node_id"]?.trim();
+    if (session && nodeId && isBound(nodeId, session)) return session;
+  }
   const pane = process.env.TMUX_PANE?.trim();
   if (!pane) return undefined;
   if (paneSeat?.pane === pane && paneSeat.tmuxReader === tmuxReader && paneSeat.isBound === isBound) return paneSeat.session;

@@ -237,6 +237,7 @@ describe("SettingsStore (User Settings v0)", () => {
       "snapshots.periodic.enabled",
       "snapshots.periodic.interval_seconds",
       "snapshots.periodic.retention_keep",
+      "terminal.backend",
       // OPR.0.4.6.02 S1 — inner-tmux status-bar launch default (static bool).
       "terminal.status_bar",
       "terminal.tmux_server",

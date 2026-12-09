@@ -383,6 +383,9 @@ exec tmux -S ${shellQuote(tmuxSocketPath)} "$@"
   // -S socket is the identity-bearing half, so a missing directory cannot make a
   // later invocation fall back to the operator's default server.
   env.TMUX_TMPDIR = tmuxTmpDir;
+  // This scaffold owns a private tmux socket and scenario tests assert against it directly
+  // via `tmux -S scaffold.tmuxSocketPath`; default the scaffold to tmux unless overridden.
+  env.OPENRIG_TERMINAL_BACKEND = baseEnv.OPENRIG_TERMINAL_BACKEND || "tmux";
   env.PATH = [tmuxWrapperDir, runtimeStubDir, originalPath].filter(Boolean).join(delimiter);
   // Forced-local: never resolve/attach the shared fleet kernel.
   env.OPENRIG_NO_KERNEL = "1";

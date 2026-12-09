@@ -122,3 +122,23 @@ export function attachTmux(target: TmuxAttachment): Promise<number> {
     child.once("exit", code => resolve(code ?? 1));
   });
 }
+
+export interface HerdrCoreAttachment {
+  address: string;
+  readOnly?: boolean;
+  hcBin?: string;
+}
+
+/** Attach directly to a herdr-core terminal (`hc attach [--observe] <address>`). */
+export function attachHerdrCore(target: HerdrCoreAttachment): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const argv = ["attach", ...(target.readOnly ? ["--observe"] : []), target.address];
+    const child = spawn(target.hcBin ?? "hc", argv, {
+      stdio: "inherit",
+      env: process.env,
+      windowsHide: true,
+    });
+    child.once("error", reject);
+    child.once("exit", (code) => resolve(code ?? 1));
+  });
+}
