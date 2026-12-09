@@ -128,14 +128,16 @@ export function buildAntigravityHooksJson(opts: AntigravityHooksConfigOpts): Rec
   const relayCmd = [opts.nodeExecutable, opts.activityRelayPath].map(shellQuote).join(" ");
   const relayHandler = { type: "command", command: relayCmd, timeout: 5 };
 
+  // Per Antigravity hooks.json spec: SessionStart/PreInvocation/PostInvocation/Stop take a flat list of
+  // handler objects, while PreToolUse/PostToolUse use grouped { matcher, hooks } objects.
   const hooks: Record<string, unknown> = {
     "openrig-activity": {
-      SessionStart: [{ hooks: [relayHandler] }],
-      PreInvocation: [{ hooks: [relayHandler] }],
-      PostInvocation: [{ hooks: [relayHandler] }],
+      SessionStart: [relayHandler],
+      PreInvocation: [relayHandler],
+      PostInvocation: [relayHandler],
       PreToolUse: [{ matcher: "*", hooks: [relayHandler] }],
       PostToolUse: [{ matcher: "*", hooks: [relayHandler] }],
-      Stop: [{ hooks: [relayHandler] }],
+      Stop: [relayHandler],
     },
   };
 

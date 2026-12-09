@@ -82,6 +82,47 @@ async function daemonFetch(method, path, body) {
   }
 }
 
+const OPEN_STATES = new Set(["pending", "in-progress", "blocked"]);
+
+// Missions with their slices, most recently active first. `holders` maps a slice to its queue row ids.
+function groupMissions(missions, slices, holders) {
+  const byMission = new Map();
+  for (const [id, m] of Object.entries(missions || {})) {
+    byMission.set(id, { id, status: m?.authoredStatus || m?.readiness?.historicalStatus || "", slices: [] });
+  }
+  for (const sl of slices || []) {
+    if (!sl) continue;
+    const id = sl.missionId || "(no mission)";
+    if (!byMission.has(id)) byMission.set(id, { id, status: "", slices: [] });
+    byMission.get(id).slices.push({
+      name: sl.displayName || sl.name,
+      key: sl.name,
+      status: sl.status || sl.rawStatus || "",
+      work: sl.derivedState || "none",
+      lastActivityAt: sl.lastActivityAt || "",
+      qitemIds: holders?.[sl.name] || [],
+    });
+  }
+  const latest = (m) => m.slices.reduce((acc, sl) => (sl.lastActivityAt > acc ? sl.lastActivityAt : acc), "");
+  const out = [...byMission.values()];
+  for (const m of out) m.slices.sort((a, b) => a.name.localeCompare(b.name));
+  return out.sort((a, b) => latest(b).localeCompare(latest(a)));
+}
+
+// The seats holding a slice now: destinations of its rows that are still open in the queue snapshot.
+function sliceHolders(slice, queue) {
+  const ids = new Set(slice.qitemIds || []);
+  const seats = (queue || []).filter((q) => q && ids.has(q.qitemId) && OPEN_STATES.has(q.state)).map((q) => q.destinationSession);
+  return [...new Set(seats.filter(Boolean))];
+}
+
+function shortTime(ts) {
+  const d = new Date(ts || "");
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export default class OpenRigExplorer extends View {
   init(_props, cx) {
     this.section = "specs";
@@ -122,11 +163,28 @@ export default class OpenRigExplorer extends View {
           }
         }
       } else if (section === "projects") {
-        const res = await daemonFetch("GET", "/api/projects/list");
-        if (res.ok) this.projects = Array.isArray(res.json) ? res.json : Array.isArray(res.json?.projects) ? res.json.projects : [];
+        // Missions and slices recorded with `rig scope` (the daemon's slice list, which carries its missions too).
+        const res = await daemonFetch("GET", "/api/slices?filter=all");
+        if (res.ok) {
+          const slices = Array.isArray(res.json?.slices) ? res.json.slices : [];
+          // Who holds a slice: the open queue rows among its own rows. Only slices with rows need their detail.
+          const holders = {};
+          await Promise.all(
+            slices.filter((sl) => sl && sl.name && Number(sl.qitemCount || 0) > 0).map(async (sl) => {
+              const d = await daemonFetch("GET", `/api/slices/${encodeURIComponent(sl.name)}`);
+              if (d.ok && Array.isArray(d.json?.qitemIds)) holders[sl.name] = d.json.qitemIds;
+            }),
+          );
+          this.projects = groupMissions(res.json?.missions || {}, slices, holders);
+        }
       } else if (section === "feed") {
-        const res = await daemonFetch("GET", "/api/stream/list?limit=40");
-        if (res.ok) this.stream = Array.isArray(res.json) ? res.json : Array.isArray(res.json?.items) ? res.json.items : [];
+        // What happened to queue rows across this daemon's rigs: claims, handoffs, blocks, closes.
+        const res = await daemonFetch("GET", "/api/queue/recent-transitions?scope=instance&limit=60");
+        if (res.ok) {
+          this.stream = (Array.isArray(res.json) ? res.json : [])
+            .slice()
+            .sort((a, b) => String(b.ts || "").localeCompare(String(a.ts || "")));
+        }
       } else if (section === "system") {
         const [h, p, c] = await Promise.all([
           daemonFetch("GET", "/healthz"),
@@ -238,7 +296,36 @@ export default class OpenRigExplorer extends View {
                     .child(div().text_size(16).font_bold().text_color(t.foreground).child(rig.name))
                     .child(div().px(8).py(2).rounded(6).bg(t.raised).text_size(12).font_medium().text_color(t.done).child(rig.status)),
                 )
-                .child(div().text_size(13).text_color(t.dim).child(`${(rig.seats || []).length} seats`)),
+                .child(
+                  h_flex()
+                    .gap(8)
+                    .items_center()
+                    .child(div().text_size(13).text_color(t.dim).child(`${(rig.seats || []).length} seats`))
+                    .child(
+                      div()
+                        .id(`topo-open-space-${rig.id}`)
+                        .px(10)
+                        .h(28)
+                        .flex()
+                        .items_center()
+                        .rounded(6)
+                        .bg(t.raised)
+                        .text_size(12)
+                        .font_semibold()
+                        .text_color(t.foreground)
+                        .hover((s) => s.bg(t.accent).text_color(t.solid_foreground || t.foreground))
+                        .cursor_pointer()
+                        .on_click(() =>
+                          setShared("openrig.openRigSpace", {
+                            rigId: rig.id,
+                            rigName: rig.name,
+                            focus: true,
+                            nonce: Date.now(),
+                          }),
+                        )
+                        .child("Open Space"),
+                    ),
+                ),
             )
             .children(
               (rig.seats || []).map((seat) => {
@@ -550,7 +637,7 @@ export default class OpenRigExplorer extends View {
       );
   }
 
-  renderProjects(t) {
+  renderProjects(t, snap) {
     if (this.projects.length === 0) {
       return v_flex()
         .p(20)
@@ -559,30 +646,76 @@ export default class OpenRigExplorer extends View {
         .bg(t.surface)
         .border(1)
         .border_color(t.border)
-        .child(div().text_size(16).font_semibold().text_color(t.foreground).child("No projects registered yet"))
-        .child(div().text_size(14).text_color(t.muted).child("Launch a rig from Specs or click + New Rig in the top bar to bind a project folder."));
+        .child(div().text_size(16).font_semibold().text_color(t.foreground).child("No missions yet"))
+        .child(div().text_size(14).text_color(t.muted).child("Missions and slices recorded with `rig scope mission create` show here."));
     }
+    const queue = snap.queue || [];
+    const workColor = (w) => (w === "blocked" ? t.blocked : w === "in-progress" ? t.working : w === "done" ? t.done : t.muted);
     return v_flex()
       .gap(10)
-      .child(div().text_size(18).font_bold().text_color(t.foreground).child("Projects"))
+      .child(div().text_size(18).font_bold().text_color(t.foreground).child("Missions"))
       .children(
-        this.projects.map((p, i) =>
+        this.projects.map((m, i) =>
           v_flex()
-            .id(`proj-${p.id || i}`)
+            .id(`mission-${m.id || i}`)
             .p(14)
-            .gap(4)
+            .gap(6)
             .rounded(10)
             .bg(t.surface)
             .border(1)
             .border_color(t.border)
-            .child(div().text_size(15).font_semibold().text_color(t.foreground).child(p.name || p.title || p.id || "Project"))
-            .child(div().text_size(13).text_color(t.muted).child(p.path || p.summary || p.status || "")),
+            .child(
+              h_flex()
+                .justify_between()
+                .gap(8)
+                .child(div().text_size(15).font_semibold().text_color(t.foreground).truncate().child(m.id))
+                .child(div().text_size(12).text_color(t.dim).child([m.status, `${m.slices.length} ${m.slices.length === 1 ? "slice" : "slices"}`].filter(Boolean).join(" · "))),
+            )
+            .children(
+              m.slices.map((sl) => {
+                const held = sliceHolders(sl, queue);
+                const active = sl.work === "in-progress" || held.length > 0;
+                return v_flex()
+                  .id(`slice-${m.id}-${sl.key}`)
+                  .px(10)
+                  .py(6)
+                  .gap(2)
+                  .rounded(7)
+                  .bg(active ? t.background : t.surface)
+                  .border(1)
+                  .border_color(active ? t.accent : t.border)
+                  .child(
+                    h_flex()
+                      .justify_between()
+                      .gap(8)
+                      .child(div().flex_1().min_w(0).text_size(13).font_medium().text_color(t.foreground).truncate().child(`${active ? "● " : ""}${sl.name}`))
+                      .child(div().text_size(12).text_color(workColor(sl.work)).child(sl.work === "none" ? sl.status : `${sl.work} · ${sl.status}`)),
+                  )
+                  .when(held.length > 0, (el) =>
+                    el.child(div().text_size(12).text_color(t.dim).truncate().child(`held by ${held.join(", ")}`)),
+                  );
+              }),
+            ),
         ),
       );
   }
 
   renderFeed(t, snap) {
-    const items = [...(snap.needsYou || []).map((x) => ({ ...x, _urgent: true })), ...this.stream];
+    const urgent = (snap.needsYou || []).map((x) => ({
+      key: String(x.id || x.askId || x.qitemId || x.seat || ""),
+      title: x.title || x.summary || x.question || x.kind || "Needs you",
+      right: x.seat || x.sender || "",
+      sub: x.detail || x.reason || "",
+      urgent: true,
+    }));
+    const events = this.stream.map((e) => ({
+      key: `tr-${e.transitionId}`,
+      title: e.summary || e.bodyPreview || e.qitemId || "Queue row",
+      right: e.change || "",
+      sub: [e.actorSession, e.rig, shortTime(e.ts)].filter(Boolean).join(" · "),
+      urgent: false,
+    }));
+    const items = [...urgent, ...events];
     if (items.length === 0) {
       return v_flex()
         .p(20)
@@ -592,29 +725,30 @@ export default class OpenRigExplorer extends View {
         .border(1)
         .border_color(t.border)
         .child(div().text_size(16).font_semibold().text_color(t.foreground).child("Feed is quiet"))
-        .child(div().text_size(14).text_color(t.muted).child("Escalations, approvals, and stream events will appear here live."));
+        .child(div().text_size(14).text_color(t.muted).child("What needs you, and queue claims, handoffs, blocks and closes, show here."));
     }
     return v_flex()
       .gap(8)
       .child(div().text_size(18).font_bold().text_color(t.foreground).child("Activity Feed"))
       .children(
-        items.slice(0, 40).map((item, i) =>
+        items.slice(0, 60).map((item, i) =>
           v_flex()
-            .id(`feed-${item.id || i}`)
+            .id(`feed-${item.key || i}`)
             .p(12)
             .gap(4)
             .rounded(10)
             .bg(t.surface)
             .border(1)
-            .border_color(item._urgent ? t.blocked : t.border)
+            .border_color(item.urgent ? t.blocked : t.border)
             .child(
               h_flex()
                 .justify_between()
-                .child(div().text_size(14).font_semibold().text_color(t.foreground).child(item.title || item.summary || item.kind || "Event"))
-                .child(div().text_size(12).text_color(item._urgent ? t.blocked : t.dim).child(item.seat || item.sender || item.createdAt || "")),
+                .gap(8)
+                .child(div().flex_1().min_w(0).text_size(14).font_semibold().text_color(t.foreground).truncate().child(item.title))
+                .child(div().text_size(12).text_color(item.urgent ? t.blocked : t.dim).truncate().child(item.right)),
             )
-            .when(Boolean(item.body || item.detail), (el) =>
-              el.child(div().text_size(13).text_color(t.muted).child(String(item.body || item.detail))),
+            .when(Boolean(item.sub), (el) =>
+              el.child(div().text_size(12).text_color(t.muted).truncate().child(String(item.sub))),
             ),
         ),
       );
@@ -766,7 +900,7 @@ export default class OpenRigExplorer extends View {
               : this.section === "specs"
                 ? this.renderSpecs(t)
                 : this.section === "projects"
-                  ? this.renderProjects(t)
+                  ? this.renderProjects(t, snap)
                   : this.section === "feed"
                     ? this.renderFeed(t, snap)
                     : this.renderSystem(t, snap),

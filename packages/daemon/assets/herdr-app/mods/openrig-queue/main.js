@@ -30,19 +30,28 @@ async function daemonFetch(method, path, body) {
   return { ok: resp.ok, json, error: resp.ok ? null : (json?.error || text || `HTTP ${resp.status}`) };
 }
 
+const OPEN_STATES = new Set(["pending", "in-progress", "blocked"]);
+
+// A row's one line: its summary, else the start of its body.
+function queueTitle(q) {
+  const summary = String(q.summary || "").trim();
+  if (summary) return summary;
+  const first = String(q.body || "").trim().split("\n")[0] || "";
+  return first || q.qitemId || "Queue row";
+}
+
 export default class OpenRigQueue extends View {
   init(_props, cx) {
     this.subtab = "queue";
     this.chatMessages = [];
     this.lastRigId = null;
-    this.taskTitle = InputState.new({ placeholder: "New queue item title…" });
+    this.expandedId = null;
     this.chatInput = InputState.new({ placeholder: "Message rig chatroom…" });
     if (checking()) return;
     this.loadChat(cx);
   }
 
   async close() {
-    this.taskTitle?.release?.();
     this.chatInput?.release?.();
   }
 
@@ -69,25 +78,6 @@ export default class OpenRigQueue extends View {
     });
   }
 
-  createTask(cx) {
-    const title = String(this.taskTitle.value() || "").trim();
-    if (!title) return;
-    const selectedSeat = shared("openrig.selectedSeat");
-    cx.spawn(async (cx) => {
-      const res = await daemonFetch("POST", "/api/queue/create", {
-        title,
-        ...(selectedSeat ? { to: selectedSeat } : {}),
-      });
-      if (!res.ok) {
-        notify({ title: "Queue create failed", body: res.error || "Unknown error", level: "error" });
-      } else {
-        this.taskTitle.set_value("");
-        setShared("openrig.refresh", Date.now());
-      }
-      cx.notify();
-    });
-  }
-
   sendChat(cx) {
     const rig = this.activeRig();
     const message = String(this.chatInput.value() || "").trim();
@@ -110,7 +100,10 @@ export default class OpenRigQueue extends View {
   render(cx) {
     const t = theme();
     const snap = shared("openrig.state") || {};
-    const queue = snap.queue || [];
+    // Open work only (the bridge asks the daemon for pending, in-progress and blocked rows), newest first.
+    const queue = (snap.queue || [])
+      .filter((q) => q && OPEN_STATES.has(q.state))
+      .sort((a, b) => String(b.tsUpdated || b.tsCreated || "").localeCompare(String(a.tsUpdated || a.tsCreated || "")));
     const rig = this.activeRig();
     if (!checking() && this.subtab === "chat" && rig && rig.id !== this.lastRigId) {
       this.loadChat(cx);
@@ -150,72 +143,63 @@ export default class OpenRigQueue extends View {
           .child(toggle("chat", rig ? `Chat · ${rig.name}` : "Chat")),
       )
       .when(this.subtab === "queue", (el) =>
-        el
-          .child(
-            h_flex()
-              .gap(8)
-              .child(
-                Input.new(this.taskTitle)
-                  .flex_1()
-                  .px(10)
-                  .py(7)
-                  .rounded(7)
+        el.child(
+          v_flex()
+            .id("queue-list-scroll")
+            .flex_1()
+            .overflow_y_scrollbar()
+            .gap(8)
+            .when(queue.length === 0, (empty) =>
+              empty.child(div().p(10).text_size(14).text_color(t.dim).child("No open queue rows.")),
+            )
+            .children(
+              queue.map((q, i) => {
+                const id = String(q.qitemId || i);
+                const expanded = this.expandedId === id;
+                const stateColor = q.state === "blocked" ? t.blocked : q.state === "in-progress" ? t.working : t.muted;
+                return v_flex()
+                  .id(`qitem-${id}`)
+                  .p(10)
+                  .gap(4)
+                  .rounded(8)
                   .bg(t.background)
                   .border(1)
-                  .border_color(t.input || t.border)
-                  .text_color(t.foreground)
-                  .text_size(14),
-              )
-              .child(
-                div()
-                  .id("queue-add-btn")
-                  .px(14)
-                  .h(34)
-                  .flex()
-                  .items_center()
-                  .rounded(7)
-                  .bg(t.solid)
-                  .text_color(t.solid_foreground)
-                  .text_size(13)
-                  .font_semibold()
-                  .hover((s) => s.bg(t.accent))
-                  .on_click((_e, cx) => this.createTask(cx))
-                  .child("Add"),
-              ),
-          )
-          .child(
-            v_flex()
-              .id("queue-list-scroll")
-              .flex_1()
-              .overflow_y_scrollbar()
-              .gap(8)
-              .when(queue.length === 0, (empty) =>
-                empty.child(div().p(10).text_size(14).text_color(t.dim).child("Queue is empty.")),
-              )
-              .children(
-                queue.slice(0, 30).map((q, i) =>
-                  v_flex()
-                    .id(`qitem-${q.id || i}`)
-                    .p(10)
-                    .gap(4)
-                    .rounded(8)
-                    .bg(t.background)
-                    .border(1)
-                    .border_color(t.border)
-                    .child(
-                      h_flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(6)
-                        .child(div().text_size(14).font_medium().text_color(t.foreground).truncate().child(q.title || q.subject || q.id || "Item"))
-                        .child(div().px(6).py(2).rounded(5).bg(t.raised).text_size(11).text_color(t.muted).child(String(q.status || "open"))),
-                    )
-                    .when(Boolean(q.to || q.assignee), (sub) =>
-                      sub.child(div().text_size(12).text_color(t.dim).truncate().child(`→ ${q.to || q.assignee}`)),
+                  .border_color(expanded ? t.accent : t.border)
+                  .cursor_pointer()
+                  .on_click((_e, cx) => {
+                    this.expandedId = expanded ? null : id;
+                    cx.notify();
+                  })
+                  .child(
+                    h_flex()
+                      .items_center()
+                      .justify_between()
+                      .gap(6)
+                      .child(div().flex_1().min_w(0).text_size(14).font_medium().text_color(t.foreground).truncate().child(queueTitle(q)))
+                      .child(div().px(6).py(2).rounded(5).bg(t.raised).text_size(11).text_color(stateColor).child(String(q.state || "?"))),
+                  )
+                  .child(
+                    div()
+                      .text_size(12)
+                      .text_color(t.dim)
+                      .truncate()
+                      .child(`${q.sourceSession || "?"} → ${q.destinationSession || "?"}`),
+                  )
+                  .when(expanded, (body) =>
+                    body.child(
+                      div()
+                        .id(`qbody-${id}`)
+                        .mt(4)
+                        .w_full()
+                        .min_w(0)
+                        .text_size(13)
+                        .text_color(t.muted)
+                        .child(String(q.body || "(no body)")),
                     ),
-                ),
-              ),
-          ),
+                  );
+              }),
+            ),
+        ),
       )
       .when(this.subtab === "chat", (el) =>
         el

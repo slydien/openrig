@@ -9,6 +9,12 @@
     "ctrl-shift-b": { "command": "layout.toggle", "args": { "id": "sidebar" } },
     "ctrl-shift-i": { "command": "layout.toggle", "args": { "id": "openrig-drawer" } },
     "ctrl-shift-j": "openrig-inbox.next",
-    "ctrl-shift-n": { "command": "mod.open", "args": { "name": "openrig-launcher" } }
+    "ctrl-shift-n": { "command": "mod.open", "args": { "name": "openrig-launcher" } },
+    "cmd-shift-b": { "command": "layout.toggle", "args": { "id": "openrig-drawer" } },
+    "cmd-k": "openrig-topbar.operator",
+    "cmd-shift-]": "openrig-topbar.kernel-next",
+    "cmd-shift-[": "openrig-topbar.kernel-prev",
+    "cmd-shift-n": { "command": "mod.open", "args": { "name": "openrig-launcher" } },
+    "cmd-j": { "command": "mod.open", "args": { "name": "openrig-space-picker" } }
   }
 }

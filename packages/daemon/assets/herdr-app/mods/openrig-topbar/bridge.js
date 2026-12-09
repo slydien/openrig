@@ -125,6 +125,97 @@ function normalizeRigList(psJson, rigsJson) {
   return [];
 }
 
+function stripAnsi(text) {
+  return String(text || "").replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "");
+}
+
+function parseTerminalPrompt(content) {
+  const lines = stripAnsi(content).replace(/\r/g, "").split("\n");
+  // Find the bottom-most numbered menu (1., 2., 3., ...) from Claude/Antigravity/Codex prompts.
+  const optionRe = /^\s*(?:[❯›>]\s*)?(\d+)\.\s+(.+?)\s*$/;
+  let menuEnd = -1;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (optionRe.test(lines[i])) { menuEnd = i; break; }
+  }
+  const options = [];
+  let menuStart = menuEnd;
+  if (menuEnd >= 0) {
+    let pendingWrapped = [];
+    for (let i = menuEnd; i >= 0; i--) {
+      const m = lines[i].match(optionRe);
+      if (m) {
+        const joined = [m[2].trim(), ...pendingWrapped].join(" ").replace(/\s+/g, " ");
+        const label = joined.replace(/\s*\(shift\+tab\)\s*$/i, "").trim();
+        options.unshift({
+          key: m[1],
+          label,
+          deny: /^(no|deny|reject|cancel)\b/i.test(label),
+        });
+        pendingWrapped = [];
+        menuStart = i;
+        if (Number(m[1]) <= 1) break;
+      } else if (lines[i].trim() === "") {
+        continue;
+      } else {
+        // Handle wrapped continuation lines of a numbered option (indented lines between N. and N+1.)
+        const trimmed = lines[i].trim();
+        const isRule = /^[─╌═\-]{4,}$/.test(trimmed);
+        let hasOptionAbove = false;
+        if (!isRule && /^\s{3,}\S/.test(lines[i])) {
+          for (let j = i - 1; j >= Math.max(0, i - 5); j--) {
+            if (optionRe.test(lines[j])) { hasOptionAbove = true; break; }
+            if (lines[j].trim() === "" || /^[─╌═\-]{4,}$/.test(lines[j].trim())) break;
+          }
+        }
+        if (hasOptionAbove) {
+          pendingWrapped.unshift(trimmed);
+          continue;
+        }
+        break;
+      }
+    }
+  }
+
+  let question = "";
+  if (menuStart > 0) {
+    for (let i = menuStart - 1; i >= Math.max(0, menuStart - 6); i--) {
+      const trimmed = lines[i].trim();
+      if (!trimmed || /^[─╌═\-]+$/.test(trimmed)) continue;
+      question = trimmed;
+      break;
+    }
+  }
+
+  // Extract the prompt header above the preview block (e.g. "Create file" + path, or "Bash(...)").
+  let detail = "";
+  const searchTop = Math.max(0, (menuStart >= 0 ? menuStart : lines.length) - 35);
+  const searchEnd = menuStart >= 0 ? menuStart : lines.length;
+  for (let i = searchTop; i < searchEnd; i++) {
+    const t = lines[i].trim();
+    if (/^[─═]{8,}$/.test(t) && i + 1 < searchEnd) {
+      const header = [];
+      for (let j = i + 1; j < Math.min(searchEnd, i + 4); j++) {
+        const h = lines[j].trim();
+        if (!h || /^[─╌═\-]{6,}$/.test(h)) break;
+        if (h === question) break;
+        header.push(h);
+      }
+      if (header.length) detail = header.join(" · ");
+    }
+  }
+  if (!detail) {
+    for (let i = searchEnd - 1; i >= searchTop; i--) {
+      const t = lines[i].trim();
+      if (/^[●•]\s*(Bash|Write|Edit|Read|Create|Run)\b/.test(t)) {
+        detail = t.replace(/^[●•]\s*/, "");
+        break;
+      }
+    }
+  }
+
+  return { question, detail, options };
+}
+
 function normalizeSeats(rawRigs, nodesByRig, coreBySeat) {
   const rigs = [];
   const flatSeats = [];
@@ -142,7 +233,18 @@ function normalizeSeats(rawRigs, nodesByRig, coreBySeat) {
     const seats = rawNodes.map((n) => {
       const sessionName = n.canonicalSessionName || n.sessionName || n.seat || n.tmuxSession || `${n.logicalId || n.nodeId || n.id}@${rigName}`;
       const core = coreBySeat[sessionName] || null;
-      const status = core?.status || n.activityStatus || n.activity || n.sessionStatus || n.status || "idle";
+      const needsInput = Boolean(
+        (n.activityState?.needsInput?.count ?? 0) > 0
+        || n.activityState?.display === "needs-input"
+        || n.agentActivity?.state === "needs_input",
+      );
+      const needsInputReason = n.activityState?.needsInput?.reason
+        || n.agentActivity?.reason
+        || n.agentActivity?.evidence
+        || null;
+      const rawStatus = needsInput
+        ? "blocked"
+        : (core?.status || n.activityStatus || n.activity || n.sessionStatus || n.status || "idle");
       const seatObj = {
         id: n.nodeId || n.id || sessionName,
         rigId,
@@ -152,8 +254,11 @@ function normalizeSeats(rawRigs, nodesByRig, coreBySeat) {
         sessionName,
         runtime: n.runtime || core?.program?.key || "unknown",
         model: n.model || n.modelName || null,
-        status: String(status).toLowerCase(),
+        status: String(rawStatus).toLowerCase(),
         alive: Boolean(core || n.alive || n.sessionAlive || n.sessionStatus === "running" || n.lifecycleState === "running" || n.status === "running" || n.status === "active"),
+        needsAttention: Boolean(n.needsAttention || needsInput),
+        needsInput,
+        needsInputReason,
         contextPercent: typeof n.contextPercent === "number"
           ? n.contextPercent
           : typeof n.contextUsagePercent === "number"
@@ -195,12 +300,13 @@ export async function fetchMissionSnapshot(conn) {
     };
   }
 
-  const [psRes, rigsRes, inboxRes, pulseRes, queueRes, parkedRes, attnRes, usageRes] = await Promise.all([
+  const [psRes, rigsRes, humanGateRes, myQueueRes, pulseRes, queueRes, parkedRes, attnRes, usageRes] = await Promise.all([
     daemonRequest(conn, "/api/ps", { timeoutMs: 4000 }),
     daemonRequest(conn, "/api/rigs/summary", { timeoutMs: 4000 }),
-    daemonRequest(conn, "/api/mission-control/views/inbox", { timeoutMs: 4000 }),
-    daemonRequest(conn, "/api/mission-control/views/pulse", { timeoutMs: 4000 }),
-    daemonRequest(conn, "/api/queue/list?limit=40", { timeoutMs: 4000 }),
+    daemonRequest(conn, "/api/mission-control/views/human-gate", { timeoutMs: 4000 }),
+    daemonRequest(conn, "/api/mission-control/views/my-queue", { timeoutMs: 4000 }),
+    daemonRequest(conn, "/api/mission-control/views/active-work", { timeoutMs: 4000 }),
+    daemonRequest(conn, "/api/queue/list?state=pending,in-progress,blocked&limit=500", { timeoutMs: 4000 }),
     daemonRequest(conn, "/api/activity/parked", { timeoutMs: 4000 }),
     daemonRequest(conn, "/api/attention", { timeoutMs: 4000 }),
     daemonRequest(conn, "/api/provider/usage", { timeoutMs: 4000 }),
@@ -221,13 +327,59 @@ export async function fetchMissionSnapshot(conn) {
   const coreBySeat = indexCoreSeatTerminals();
   const { rigs, seats } = normalizeSeats(rawRigs, nodesByRig, coreBySeat);
 
-  const inboxItems = Array.isArray(inboxRes.json?.items)
-    ? inboxRes.json.items
-    : Array.isArray(inboxRes.json?.entries)
-      ? inboxRes.json.entries
-      : Array.isArray(attnRes.json?.items)
-        ? attnRes.json.items
-        : [];
+  // Merge human-gate rows, my-queue rows, attention items, and live seats waiting at terminal prompts.
+  const inboxItems = [];
+  const seenIds = new Set();
+  const pushItem = (item) => {
+    const key = String(item.id || item.askId || item.qitemId || `${item.kind}:${item.seat || ""}`);
+    if (!key || seenIds.has(key)) return;
+    seenIds.add(key);
+    inboxItems.push(item);
+  };
+
+  for (const row of Array.isArray(humanGateRes.json?.rows) ? humanGateRes.json.rows : []) pushItem(row);
+  for (const row of Array.isArray(myQueueRes.json?.rows) ? myQueueRes.json.rows : []) pushItem(row);
+  for (const item of Array.isArray(attnRes.json?.items) ? attnRes.json.items : []) pushItem(item);
+
+  const promptSeats = seats.filter((s) => s.alive && s.needsInput);
+  const operatorSeat = seats.find(
+    (s) => s.alive && (s.sessionName === "operator-agent@kernel" || s.logicalId === "operator.agent"),
+  ) || null;
+  // Where cmd-k opens the operator agent's terminal.
+  const operatorInfo = operatorSeat
+    ? {
+        seat: operatorSeat.sessionName,
+        rigId: operatorSeat.rigId,
+        rigName: operatorSeat.rigName,
+        logicalId: operatorSeat.logicalId,
+        runtime: operatorSeat.runtime,
+        herdrAddress: operatorSeat.herdrAddress,
+      }
+    : null;
+
+  await Promise.all([
+    ...promptSeats.map(async (seat) => {
+      const cap = await daemonRequest(conn, "/api/transport/capture", {
+        method: "POST",
+        body: { session: seat.sessionName, lines: 35 },
+        timeoutMs: 4000,
+      });
+      const parsed = cap.ok && cap.json?.content ? parseTerminalPrompt(cap.json.content) : { question: "", detail: "", options: [] };
+      pushItem({
+        id: `term-perm:${seat.sessionName}`,
+        kind: "terminal_permission",
+        seat: seat.sessionName,
+        title: parsed.question || `${seat.logicalId} waiting for permission`,
+        detail: parsed.detail || seat.needsInputReason || "Permission prompt in seat terminal",
+        options: parsed.options.length > 0
+          ? parsed.options
+          : [
+              { key: "1", label: "Yes", deny: false },
+              { key: "3", label: "No", deny: true },
+            ],
+      });
+    }),
+  ]);
 
   const queueItems = Array.isArray(queueRes.json?.items)
     ? queueRes.json.items
@@ -245,9 +397,10 @@ export async function fetchMissionSnapshot(conn) {
         ? parkedRes.json
         : [];
 
-  const attentionCount = typeof attnRes.json?.count === "number"
-    ? attnRes.json.count
-    : inboxItems.length;
+  const attentionCount = Math.max(
+    inboxItems.length,
+    typeof attnRes.json?.count === "number" ? attnRes.json.count : 0,
+  );
 
   // Deduplicate provider usage windows (freshest asOf / highest usedPercent per provider+window).
   const usageProviders = {};
@@ -279,6 +432,7 @@ export async function fetchMissionSnapshot(conn) {
     rigs,
     seats,
     needsYou: inboxItems,
+    operator: operatorInfo,
     parked: parkedItems,
     queue: queueItems,
     pulse: pulseRes.json || null,

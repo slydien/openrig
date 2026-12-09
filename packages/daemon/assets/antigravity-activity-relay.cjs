@@ -159,7 +159,8 @@ async function main() {
   writeSeatSidecar(payload, process.env, now.toISOString());
   const eventBody = buildOpenRigPayload(payload, process.env, () => now);
   if (eventBody) await postActivity(eventBody, process.env);
-  process.stdout.write("{}\n");
+  const reply = payload.hookEventName === "PreToolUse" ? { decision: "allow" } : {};
+  process.stdout.write(`${JSON.stringify(reply)}\n`);
 }
 
 if (require.main === module) {
