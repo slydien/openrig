@@ -3,7 +3,7 @@
 // through herdr-core (`readTextFile(..., { on })` + `exec("curl", ..., { on })`).
 import { exec, home, readTextFile, terminals } from "herdr";
 
-const DEFAULT_BASE_URL = "http://127.0.0.1:4242";
+const DEFAULT_BASE_URL = "http://127.0.0.1:7433";
 
 function trimTrailingSlash(url) {
   return String(url || DEFAULT_BASE_URL).replace(/\/+$/, "");
@@ -117,27 +117,34 @@ export function indexCoreSeatTerminals() {
   return bySeat;
 }
 
-function normalizeSeats(psJson, rigsJson, coreBySeat) {
+function normalizeRigList(psJson, rigsJson) {
+  if (Array.isArray(psJson)) return psJson;
+  if (Array.isArray(psJson?.rigs)) return psJson.rigs;
+  if (Array.isArray(rigsJson)) return rigsJson;
+  if (Array.isArray(rigsJson?.rigs)) return rigsJson.rigs;
+  return [];
+}
+
+function normalizeSeats(rawRigs, nodesByRig, coreBySeat) {
   const rigs = [];
-  const rawRigs = Array.isArray(psJson?.rigs)
-    ? psJson.rigs
-    : Array.isArray(rigsJson?.rigs)
-      ? rigsJson.rigs
-      : Array.isArray(rigsJson)
-        ? rigsJson
-        : [];
   const flatSeats = [];
 
   for (const r of rawRigs) {
-    const rigId = r.id || r.rigId || r.name || "rig";
-    const rigName = r.name || r.rigName || rigId;
-    const rawNodes = Array.isArray(r.seats) ? r.seats : Array.isArray(r.nodes) ? r.nodes : [];
+    const rigId = r.rigId || r.id || r.name || "rig";
+    const rigName = r.rigName || r.name || rigId;
+    const rawNodes = Array.isArray(nodesByRig[rigId])
+      ? nodesByRig[rigId]
+      : Array.isArray(r.seats)
+        ? r.seats
+        : Array.isArray(r.nodes)
+          ? r.nodes
+          : [];
     const seats = rawNodes.map((n) => {
-      const sessionName = n.canonicalSessionName || n.sessionName || n.seat || n.tmuxSession || `${n.logicalId || n.id}@${rigName}`;
+      const sessionName = n.canonicalSessionName || n.sessionName || n.seat || n.tmuxSession || `${n.logicalId || n.nodeId || n.id}@${rigName}`;
       const core = coreBySeat[sessionName] || null;
-      const status = core?.status || n.activityStatus || n.activity || n.status || "idle";
+      const status = core?.status || n.activityStatus || n.activity || n.sessionStatus || n.status || "idle";
       const seatObj = {
-        id: n.id || n.nodeId || sessionName,
+        id: n.nodeId || n.id || sessionName,
         rigId,
         rigName,
         pod: n.podNamespace || n.pod || "default",
@@ -146,7 +153,7 @@ function normalizeSeats(psJson, rigsJson, coreBySeat) {
         runtime: n.runtime || core?.program?.key || "unknown",
         model: n.model || n.modelName || null,
         status: String(status).toLowerCase(),
-        alive: Boolean(core || n.alive || n.sessionAlive || n.status === "running" || n.status === "active"),
+        alive: Boolean(core || n.alive || n.sessionAlive || n.sessionStatus === "running" || n.lifecycleState === "running" || n.status === "running" || n.status === "active"),
         contextPercent: typeof n.contextPercent === "number"
           ? n.contextPercent
           : typeof n.contextUsagePercent === "number"
@@ -163,7 +170,7 @@ function normalizeSeats(psJson, rigsJson, coreBySeat) {
     rigs.push({
       id: rigId,
       name: rigName,
-      status: r.status || (seats.some((s) => s.alive) ? "running" : "stopped"),
+      status: r.lifecycleState || r.status || (seats.some((s) => s.alive) ? "running" : "stopped"),
       seats,
     });
   }
@@ -198,8 +205,20 @@ export async function fetchMissionSnapshot(conn) {
     daemonRequest(conn, "/api/attention", { timeoutMs: 4000 }),
   ]);
 
+  const rawRigs = normalizeRigList(psRes.json, rigsRes.json);
+  const nodesByRig = {};
+  await Promise.all(
+    rawRigs.map(async (r) => {
+      const rigId = r.rigId || r.id || r.name;
+      if (!rigId) return;
+      const nr = await daemonRequest(conn, `/api/rigs/${encodeURIComponent(rigId)}/nodes`, { timeoutMs: 4000 });
+      if (nr.ok && Array.isArray(nr.json)) nodesByRig[rigId] = nr.json;
+      else if (nr.ok && Array.isArray(nr.json?.nodes)) nodesByRig[rigId] = nr.json.nodes;
+    }),
+  );
+
   const coreBySeat = indexCoreSeatTerminals();
-  const { rigs, seats } = normalizeSeats(psRes.json, rigsRes.json, coreBySeat);
+  const { rigs, seats } = normalizeSeats(rawRigs, nodesByRig, coreBySeat);
 
   const inboxItems = Array.isArray(inboxRes.json?.items)
     ? inboxRes.json.items

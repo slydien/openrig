@@ -35,8 +35,8 @@ export default class OpenRigCrashCart extends View {
 
   restoreFleet(cx) {
     if (this.busy) return;
-    const conn = shared("openrig.conn") || { baseUrl: "http://127.0.0.1:4242", token: null, machine: null };
-    const url = `${String(conn.baseUrl || "http://127.0.0.1:4242").replace(/\/+$/, "")}/api/crash-cart/restore-fleet`;
+    const conn = shared("openrig.conn") || { baseUrl: "http://127.0.0.1:7433", token: null, machine: null };
+    const url = `${String(conn.baseUrl || "http://127.0.0.1:7433").replace(/\/+$/, "")}/api/crash-cart/restore-fleet`;
     this.busy = "restore";
     this.output = null;
     cx.notify();
@@ -103,7 +103,7 @@ export default class OpenRigCrashCart extends View {
           .child(
             snap.connected
               ? `Connected to ${conn.baseUrl || "local daemon"}${conn.machine ? ` on ${conn.machine}` : ""}.`
-              : `Cannot reach OpenRig daemon (${conn.baseUrl || "http://127.0.0.1:4242"}): ${snap.error || "offline"}`,
+              : `Cannot reach OpenRig daemon (${conn.baseUrl || "http://127.0.0.1:7433"}): ${snap.error || "offline"}`,
           ),
       )
       .child(

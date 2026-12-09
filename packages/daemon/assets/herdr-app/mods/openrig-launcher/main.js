@@ -8,8 +8,8 @@ import { checking, closeOverlay, exec, notify, pickFolder, props, setShared, sha
 const RUNTIME_CHOICES = ["", "antigravity", "claude", "codex", "pi"];
 
 async function daemonCall(method, path, body) {
-  const conn = shared("openrig.conn") || { baseUrl: "http://127.0.0.1:4242", token: null, machine: null };
-  const url = `${String(conn.baseUrl || "http://127.0.0.1:4242").replace(/\/+$/, "")}${path}`;
+  const conn = shared("openrig.conn") || { baseUrl: "http://127.0.0.1:7433", token: null, machine: null };
+  const url = `${String(conn.baseUrl || "http://127.0.0.1:7433").replace(/\/+$/, "")}${path}`;
   const headers = { Accept: "application/json" };
   if (conn.token) headers["Authorization"] = `Bearer ${conn.token}`;
   let raw = null;
@@ -62,8 +62,9 @@ export default class OpenRigLauncher extends View {
             : Array.isArray(res.json)
               ? res.json
               : [];
-        this.specs = entries;
-        if (!this.selectedSpec && entries.length > 0) this.selectedSpec = entries[0].id || entries[0].name;
+        const rigSpecs = entries.filter((e) => !e.kind || e.kind === "rig");
+        this.specs = rigSpecs.length > 0 ? rigSpecs : entries;
+        if (!this.selectedSpec && this.specs.length > 0) this.selectedSpec = this.specs[0].id || this.specs[0].name;
       } else {
         this.error = res.error || "Could not load specs";
       }

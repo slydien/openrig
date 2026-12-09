@@ -75,9 +75,26 @@ export default class OpenRigTopbar extends View {
     const overrideUrl = typeof shared("openrig.url") === "string" ? shared("openrig.url") : null;
     cx.spawn(async (cx) => {
       try {
-        const conn = await discoverConnection(machine, overrideUrl);
+        let activeMachine = machine;
+        let conn = await discoverConnection(activeMachine, overrideUrl);
+        let snap = await fetchMissionSnapshot(conn);
+        // If local daemon isn't running and no host was explicitly chosen yet, auto-discover
+        // any connected remote herdr-core machine running an OpenRig daemon (e.g. ai-dev).
+        if (!snap.connected && !activeMachine && !overrideUrl && !this.userChoseMachine) {
+          const remotes = (machines() || []).filter((m) => m && m.name && m.layout !== "unavailable");
+          for (const rem of remotes) {
+            const remConn = await discoverConnection(rem.name, null);
+            const remSnap = await fetchMissionSnapshot(remConn);
+            if (remSnap.connected) {
+              activeMachine = rem.name;
+              conn = remConn;
+              snap = remSnap;
+              setShared("openrig.machine", rem.name);
+              break;
+            }
+          }
+        }
         setShared("openrig.conn", conn);
-        const snap = await fetchMissionSnapshot(conn);
         setShared("openrig.state", snap);
         this.syncSignals(snap);
       } catch (err) {
@@ -146,6 +163,7 @@ export default class OpenRigTopbar extends View {
   }
 
   cycleMachine(cx) {
+    this.userChoseMachine = true;
     const available = [null, ...(machines() || []).filter((m) => m && m.name && m.layout !== "unavailable").map((m) => m.name)];
     const cur = this.selectedMachine();
     const idx = available.indexOf(cur);

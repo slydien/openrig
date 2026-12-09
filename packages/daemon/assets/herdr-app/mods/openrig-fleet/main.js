@@ -20,9 +20,12 @@ import {
 
 const RUNTIME_ICONS = {
   antigravity: { path: "icons/antigravity.svg", tint: false },
+  agy: { path: "icons/antigravity.svg", tint: false },
   claude: { path: "icons/claude.svg", tint: false },
+  "claude-code": { path: "icons/claude.svg", tint: false },
   codex: { path: "icons/codex.svg", tint: true },
   pi: { path: "icons/pi.svg", tint: true },
+  omp: { path: "icons/pi.svg", tint: true },
 };
 
 function statusColor(status, t) {

@@ -6,8 +6,8 @@ import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { checking, exec, notify, setShared, shared, theme } from "herdr";
 
 async function daemonFetch(method, path, body) {
-  const conn = shared("openrig.conn") || { baseUrl: "http://127.0.0.1:4242", token: null, machine: null };
-  const url = `${String(conn.baseUrl || "http://127.0.0.1:4242").replace(/\/+$/, "")}${path}`;
+  const conn = shared("openrig.conn") || { baseUrl: "http://127.0.0.1:7433", token: null, machine: null };
+  const url = `${String(conn.baseUrl || "http://127.0.0.1:7433").replace(/\/+$/, "")}${path}`;
   const headers = { Accept: "application/json" };
   if (conn.token) headers["Authorization"] = `Bearer ${conn.token}`;
   let raw = null;
