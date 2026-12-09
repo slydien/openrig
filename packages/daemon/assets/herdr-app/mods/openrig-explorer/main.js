@@ -238,7 +238,36 @@ export default class OpenRigExplorer extends View {
                     .child(div().text_size(16).font_bold().text_color(t.foreground).child(rig.name))
                     .child(div().px(8).py(2).rounded(6).bg(t.raised).text_size(12).font_medium().text_color(t.done).child(rig.status)),
                 )
-                .child(div().text_size(13).text_color(t.dim).child(`${(rig.seats || []).length} seats`)),
+                .child(
+                  h_flex()
+                    .gap(8)
+                    .items_center()
+                    .child(div().text_size(13).text_color(t.dim).child(`${(rig.seats || []).length} seats`))
+                    .child(
+                      div()
+                        .id(`topo-open-space-${rig.id}`)
+                        .px(10)
+                        .h(28)
+                        .flex()
+                        .items_center()
+                        .rounded(6)
+                        .bg(t.raised)
+                        .text_size(12)
+                        .font_semibold()
+                        .text_color(t.foreground)
+                        .hover((s) => s.bg(t.accent).text_color(t.solid_foreground || t.foreground))
+                        .cursor_pointer()
+                        .on_click(() =>
+                          setShared("openrig.openRigSpace", {
+                            rigId: rig.id,
+                            rigName: rig.name,
+                            focus: true,
+                            nonce: Date.now(),
+                          }),
+                        )
+                        .child("Open Space"),
+                    ),
+                ),
             )
             .children(
               (rig.seats || []).map((seat) => {
