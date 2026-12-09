@@ -2,6 +2,7 @@
   "id": "openrig-root",
   "title": "OpenRig",
   "type": "column",
+  "theme": "vague",
   "background": "canvas",
   "ui_font": "Geist",
   "options": {

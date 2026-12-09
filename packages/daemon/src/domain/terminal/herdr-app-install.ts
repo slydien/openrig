@@ -17,6 +17,7 @@ import path from "node:path";
 
 export const SHIPPED_MODS_DIR = path.resolve(import.meta.dirname, "../../../assets/herdr-app/mods");
 export const SHIPPED_LAYOUTS_DIR = path.resolve(import.meta.dirname, "../../../assets/herdr-app/layouts");
+export const SHIPPED_THEMES_DIR = path.resolve(import.meta.dirname, "../../../assets/herdr-app/themes");
 /** The mods a Rig-layout view needs; every mods folder has them. */
 export const RIG_MODS = ["rig-strip", "rig-cell-header", "rig-pad", "rig-ended"] as const;
 /** Ground-up native OpenRig Mission Control mods shipped for `layouts/openrig.json`. */
@@ -36,6 +37,7 @@ export const OPENRIG_MC_MODS = [
   "openrig-crash-cart",
 ] as const;
 export const OPENRIG_MC_LAYOUT = "openrig";
+export const OPENRIG_MC_THEME = "vague";
 
 /** The regular files directly in a mod folder. */
 async function shippedFiles(dir: string): Promise<Map<string, string>> {
@@ -272,6 +274,19 @@ export async function installOpenRigMissionControl(
     await mkdir(path.dirname(manifestPath), { recursive: true });
     layoutManifest[OPENRIG_MC_LAYOUT] = { hash: shippedHash };
     await writeFileAtomic(manifestPath, `${JSON.stringify(layoutManifest, null, 2)}\n`);
+  }
+
+  // Install shipped theme (e.g. vague.json) if not already present on disk (never overwrite user edits).
+  if (!opts.check) {
+    const srcTheme = path.join(SHIPPED_THEMES_DIR, `${OPENRIG_MC_THEME}.json`);
+    const destTheme = path.join(appHome, "themes", `${OPENRIG_MC_THEME}.json`);
+    try {
+      const themeText = await readFile(srcTheme, "utf8");
+      if (!await exists(destTheme)) {
+        await mkdir(path.dirname(destTheme), { recursive: true });
+        await writeFileAtomic(destTheme, themeText);
+      }
+    } catch { /* optional theme */ }
   }
 
   const layoutOk = destStatus.status !== "missing" && (!opts.check || destStatus.status === "unchanged");

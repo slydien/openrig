@@ -69,6 +69,15 @@ describe("OpenRig herdr-app Mission Control assets", () => {
     const keys = JSON.parse(fs.readFileSync(path.join(ASSETS_ROOT, "keys.openrig.json"), "utf8"));
     expect(keys["layout:openrig"]).toBeTruthy();
     expect(fs.existsSync(path.join(ASSETS_ROOT, "RECIPE.md"))).toBe(true);
+
+    // Vague theme ships with 16 ANSI #rrggbb colors and full UI color overrides
+    const vague = JSON.parse(fs.readFileSync(path.join(ASSETS_ROOT, "themes", "vague.json"), "utf8"));
+    expect(vague.background).toBe("#141415");
+    expect(vague.foreground).toBe("#cdcdcd");
+    expect(Array.isArray(vague.ansi) && vague.ansi.length === 16).toBe(true);
+    for (const hex of [vague.background, vague.foreground, vague.selection, ...vague.ansi, ...Object.values<string>(vague.colors)]) {
+      expect(hex).toMatch(/^#[0-9a-fA-F]{6}$/);
+    }
   });
 
   it("ships syntactically valid ES module JS and valid mod.json for all 11 openrig-* mods", () => {
