@@ -49,6 +49,29 @@ export default class OpenRigInbox extends View {
     this.replyInput?.release?.();
   }
 
+  decideTerminalPrompt(item, option, cx) {
+    const seat = item.seat;
+    const key = String(option?.key || "");
+    if (!seat || !key || this.busyId) return;
+    this.busyId = item.id || seat;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const res = await daemonPost("/api/transport/send", {
+          session: seat,
+          text: key,
+          dangerouslyInteract: true,
+          reason: `Human selected "${option.key}. ${option.label}" in Herdr OpenRig Inbox`,
+        });
+        if (!res.ok) notify({ title: "Permission reply failed", body: res.error || "Unknown error", level: "error" });
+        else setShared("openrig.refresh", Date.now());
+      } finally {
+        this.busyId = null;
+        cx.notify();
+      }
+    });
+  }
+
   decidePermission(item, decision, cx) {
     const askId = item.askId || item.id;
     if (!askId || this.busyId) return;
@@ -132,10 +155,13 @@ export default class OpenRigInbox extends View {
       .children(
         items.map((item, idx) => {
           const id = String(item.id || item.askId || item.qitemId || idx);
-          const isPermission = item.kind === "permission" || Boolean(item.askId);
+          const isTerminalPerm = item.kind === "terminal_permission";
+          const isPermission = isTerminalPerm || item.kind === "permission" || Boolean(item.askId);
           const seatName = item.seat || item.sender || "";
           const seatObj = seatByName.get(seatName);
           const isSelected = idx === activeIdx;
+          const options = Array.isArray(item.options) ? item.options : [];
+          const isBusy = this.busyId === id || this.busyId === item.askId || this.busyId === seatName;
 
           return v_flex()
             .id(`inbox-${id}`)
@@ -170,11 +196,40 @@ export default class OpenRigInbox extends View {
             .when(Boolean(item.detail || item.reason), (el) =>
               el.child(div().text_size(13).text_color(t.muted).child(String(item.detail || item.reason))),
             )
+            .when(isTerminalPerm && options.length > 0, (el) =>
+              el.child(
+                v_flex()
+                  .gap(6)
+                  .children(
+                    options.map((opt, optIdx) => {
+                      const bg = opt.deny ? t.blocked : optIdx === 0 ? t.done : t.raised;
+                      const fg = (opt.deny || optIdx === 0) ? (t.solid_foreground || t.foreground) : t.foreground;
+                      const shortLabel = opt.label.length > 68 ? `${opt.label.slice(0, 65)}…` : opt.label;
+                      return div()
+                        .id(`term-opt-${id}-${opt.key}`)
+                        .px(10)
+                        .py(6)
+                        .rounded(6)
+                        .bg(bg)
+                        .opacity(isBusy ? 0.6 : 1)
+                        .text_color(fg)
+                        .text_size(12.5)
+                        .font_semibold()
+                        .cursor_pointer()
+                        .on_click((e, cx) => {
+                          e.stop_propagation?.();
+                          this.decideTerminalPrompt(item, opt, cx);
+                        })
+                        .child(`${opt.key}. ${shortLabel}`);
+                    }),
+                  ),
+              ),
+            )
             .child(
               h_flex()
                 .gap(8)
                 .items_center()
-                .when(isPermission, (el) =>
+                .when(isPermission && !isTerminalPerm, (el) =>
                   el
                     .child(
                       div()
@@ -232,7 +287,7 @@ export default class OpenRigInbox extends View {
             );
         }),
       )
-      .when(Boolean(activeItem && !(activeItem.kind === "permission" || activeItem.askId)), (el) =>
+      .when(Boolean(activeItem && !(activeItem.kind === "terminal_permission" || activeItem.kind === "permission" || activeItem.askId)), (el) =>
         el.child(
           v_flex()
             .mt(4)
