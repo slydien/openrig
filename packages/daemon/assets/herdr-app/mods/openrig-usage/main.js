@@ -1,10 +1,11 @@
 // OpenRig Harness Usage Panel: compact bottom-sidebar usage & quota meters
-// inspired by Berserk / Herdr harness usage bars. Shows live 5h & 7d provider
-// rate-limit bars from OpenRig's `/api/provider/usage` alongside live active
-// harness counts (Antigravity, Claude Code, Codex, Pi) from `openrig.state` + `terminals()`.
+// inspired by Berserk / Herdr harness usage bars.
+// - Claude & Codex: live 5h & 7d quota windows from OpenRig `/api/provider/usage`.
+// - Antigravity CLI (`agy`): live 5h & 7d quota buckets from `agy usage --json`
+//   (polled gently every 60s while visible, and on manual ↻ refresh).
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { exec, notify, run, setShared, shared, terminals, theme } from "herdr";
+import { checking, exec, notify, run, setShared, shared, terminals, theme, window } from "herdr";
 
 const HARNESS_META = {
   claude: { label: "Claude", icon: "icons/claude.svg", tint: false },
@@ -42,6 +43,59 @@ function meterColor(pct, t) {
   return t.done;
 }
 
+function parseAgyUsage(stdout) {
+  if (!stdout) return null;
+  let parsed = null;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+  const groups = parsed?.command?.data?.groups;
+  if (!Array.isArray(groups) || groups.length === 0) return null;
+  return groups.map((g) => {
+    const shortName = /gemini/i.test(g.name || "")
+      ? "Gemini"
+      : /claude|gpt/i.test(g.name || "")
+        ? "Claude/GPT"
+        : String(g.name || "Quota");
+    const buckets = {};
+    for (const b of Array.isArray(g.buckets) ? g.buckets : []) {
+      const w = String(b.window || "").toLowerCase();
+      const rem = typeof b.remaining_fraction === "number" ? b.remaining_fraction : null;
+      if (rem === null) continue;
+      const usedPercent = Math.max(0, Math.min(100, Math.round((1 - rem) * 100)));
+      const key = w === "5h" || w === "five_hour" ? "5h" : w === "weekly" || w === "7d" ? "7d" : w;
+      buckets[key] = {
+        label: key,
+        usedPercent,
+        resetsAt: b.reset_time || null,
+      };
+    }
+    return { name: shortName, buckets };
+  });
+}
+
+async function fetchAgyUsage(machine) {
+  const tryRun = async (on) => {
+    try {
+      const res = await exec("agy", ["usage", "--json"], {
+        ...(on ? { on } : {}),
+        timeout: 15000,
+      });
+      if (res.code === 0 && res.stdout) return parseAgyUsage(res.stdout);
+    } catch {
+      // agy not installed or unreachable on this target
+    }
+    return null;
+  };
+  if (machine) {
+    const remote = await tryRun(machine);
+    if (remote) return remote;
+  }
+  return tryRun(null);
+}
+
 async function refreshProviderUsage() {
   const conn = shared("openrig.conn") || { baseUrl: "http://127.0.0.1:7433", token: null, machine: null };
   const url = `${String(conn.baseUrl || "http://127.0.0.1:7433").replace(/\/+$/, "")}/api/provider/usage/refresh`;
@@ -63,9 +117,39 @@ async function refreshProviderUsage() {
 }
 
 export default class OpenRigUsage extends View {
-  init() {
+  init(_props, cx) {
     this.refreshing = false;
-    this.size = { width: 300, height: 176 };
+    this.loadingAgy = false;
+    this.wasHidden = false;
+    this.agyGroups = null;
+    this.lastMachine = undefined;
+    this.size = { width: 300, height: 230 };
+    if (checking()) return;
+
+    cx.timer.every(60000, (cx) => {
+      if (window()?.visible === false) {
+        this.wasHidden = true;
+        return;
+      }
+      this.pollAgy(cx);
+    });
+    this.pollAgy(cx);
+  }
+
+  pollAgy(cx) {
+    if (this.loadingAgy) return;
+    this.loadingAgy = true;
+    const machine = shared("openrig.conn")?.machine || shared("openrig.machine") || null;
+    this.lastMachine = machine;
+    cx.spawn(async (cx) => {
+      try {
+        const groups = await fetchAgyUsage(machine);
+        if (groups) this.agyGroups = groups;
+      } finally {
+        this.loadingAgy = false;
+        cx.notify();
+      }
+    });
   }
 
   triggerRefresh(cx) {
@@ -74,8 +158,12 @@ export default class OpenRigUsage extends View {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const res = await refreshProviderUsage();
-        if (!res.ok) notify({ title: "Usage refresh", body: res.error || "Could not refresh usage", level: "warning" });
+        const machine = shared("openrig.conn")?.machine || shared("openrig.machine") || null;
+        const [prov, agy] = await Promise.all([refreshProviderUsage(), fetchAgyUsage(machine)]);
+        if (agy) this.agyGroups = agy;
+        if (!prov.ok && !agy) {
+          notify({ title: "Usage refresh", body: prov.error || "Could not refresh usage", level: "warning" });
+        }
         setShared("openrig.refresh", Date.now());
       } finally {
         this.refreshing = false;
@@ -93,33 +181,43 @@ export default class OpenRigUsage extends View {
 
   renderBar(label, pct, resetStr, t) {
     const clamped = Math.max(0, Math.min(100, Math.round(pct)));
-    const barW = Math.max(4, Math.round((clamped / 100) * 86));
+    const trackW = 92;
+    const barW = clamped === 0 ? 0 : Math.max(4, Math.round((clamped / 100) * trackW));
     const fill = meterColor(clamped, t);
     return h_flex()
-      .gap(6)
+      .gap(7)
       .items_center()
-      .child(div().w(24).text_size(11).font_medium().text_color(t.dim).child(label))
+      .child(div().w(24).flex_none().text_size(11).font_medium().text_color(t.dim).child(label))
       .child(
         div()
-          .w(86)
-          .h(6)
-          .rounded(3)
-          .bg(t.background)
+          .w(trackW)
+          .flex_none()
+          .h(7)
+          .rounded(4)
+          .bg(t.border)
           .overflow_hidden()
-          .child(div().w(barW).h(6).rounded(3).bg(fill)),
+          .when(barW > 0, (el) => el.child(div().w(barW).h(7).rounded(4).bg(fill))),
       )
-      .child(div().w(34).text_size(12).font_semibold().text_color(t.foreground).child(`${clamped}%`))
+      .child(div().w(34).flex_none().text_size(12).font_semibold().text_color(t.foreground).child(`${clamped}%`))
       .when(Boolean(resetStr), (el) =>
-        el.child(div().flex_1().text_size(11).text_color(t.dim).truncate().child(resetStr)),
+        el.child(div().flex_1().min_w(0).text_size(11).text_color(t.dim).truncate().child(resetStr)),
       );
   }
 
-  render() {
+  render(cx) {
+    if (!checking()) {
+      const visible = window()?.visible !== false;
+      const curMachine = shared("openrig.conn")?.machine || shared("openrig.machine") || null;
+      if ((this.wasHidden && visible) || (curMachine !== this.lastMachine && !this.loadingAgy)) {
+        this.wasHidden = false;
+        this.pollAgy(cx);
+      }
+    }
+
     const t = theme();
     const snap = shared("openrig.state") || {};
     const rail = (this.size?.width || 300) < 120;
 
-    // Aggregate live harness stats from both OpenRig seats AND all herdr-core terminals.
     const stats = {};
     const ensure = (k) => {
       if (!stats[k]) stats[k] = { key: k, live: 0, working: 0, peakCtx: null, windows: {} };
@@ -132,6 +230,8 @@ export default class OpenRigUsage extends View {
       const entry = ensure(k);
       entry.windows = { ...entry.windows, ...(u.windows || {}) };
     }
+
+    if (this.agyGroups?.length) ensure("antigravity");
 
     const seenAddrs = new Set();
     for (const s of snap.seats || []) {
@@ -146,7 +246,6 @@ export default class OpenRigUsage extends View {
       }
     }
 
-    // Also include live ad-hoc herdr-core agent terminals (like this agy session!) so Antigravity shows live too.
     for (const tm of terminals() || []) {
       if (!tm || tm.state !== "live" || seenAddrs.has(tm.address)) continue;
       const k = normalizeHarness(tm.program?.key || tm.agent || tm.status?.app);
@@ -175,7 +274,10 @@ export default class OpenRigUsage extends View {
         })
         .children(
           rows.slice(0, 3).map((r) => {
-            const pct = r.windows.five_hour?.usedPercent ?? r.windows.weekly?.usedPercent ?? null;
+            let pct = r.windows.five_hour?.usedPercent ?? r.windows.weekly?.usedPercent ?? null;
+            if (r.key === "antigravity" && this.agyGroups?.[0]) {
+              pct = this.agyGroups[0].buckets["5h"]?.usedPercent ?? this.agyGroups[0].buckets["7d"]?.usedPercent ?? pct;
+            }
             return v_flex()
               .id(`ur-${r.key}`)
               .items_center()
@@ -223,7 +325,7 @@ export default class OpenRigUsage extends View {
               .text_color(t.dim)
               .hover((s) => s.bg(t.hover).text_color(t.foreground))
               .on_click((_e, cx) => this.triggerRefresh(cx))
-              .child(this.refreshing ? "…" : "↻"),
+              .child(this.refreshing || this.loadingAgy ? "…" : "↻"),
           ),
       )
       .child(
@@ -242,11 +344,12 @@ export default class OpenRigUsage extends View {
               const w5 = r.windows.five_hour;
               const w7 = r.windows.weekly;
               const hasWindows = typeof w5?.usedPercent === "number" || typeof w7?.usedPercent === "number";
+              const isAgy = r.key === "antigravity";
 
               return v_flex()
                 .id(`usage-${r.key}`)
-                .p(9)
-                .gap(5)
+                .p(10)
+                .gap(6)
                 .rounded(8)
                 .bg(t.surface)
                 .border(1)
@@ -277,13 +380,34 @@ export default class OpenRigUsage extends View {
                         .child(r.working > 0 ? `${r.working}/${r.live} active` : `${r.live} live`),
                     ),
                 )
-                .when(typeof w5?.usedPercent === "number", (el) =>
+                .when(isAgy && Array.isArray(this.agyGroups) && this.agyGroups.length > 0, (el) =>
+                  el.children(
+                    this.agyGroups.map((g, gi) =>
+                      v_flex()
+                        .id(`agy-grp-${gi}`)
+                        .gap(4)
+                        .when(this.agyGroups.length > 1, (hdr) =>
+                          hdr.child(div().text_size(10).font_semibold().text_color(t.dim).child(g.name.toUpperCase())),
+                        )
+                        .when(Boolean(g.buckets["5h"]), (b) =>
+                          b.child(this.renderBar("5h", g.buckets["5h"].usedPercent, formatReset(g.buckets["5h"].resetsAt), t)),
+                        )
+                        .when(Boolean(g.buckets["7d"]), (b) =>
+                          b.child(this.renderBar("7d", g.buckets["7d"].usedPercent, formatReset(g.buckets["7d"].resetsAt), t)),
+                        ),
+                    ),
+                  ),
+                )
+                .when(isAgy && !this.agyGroups, (el) =>
+                  el.child(div().text_size(11).text_color(t.dim).child(this.loadingAgy ? "Loading quota…" : "Click ↻ to fetch quota")),
+                )
+                .when(!isAgy && typeof w5?.usedPercent === "number", (el) =>
                   el.child(this.renderBar("5h", w5.usedPercent, formatReset(w5.resetsAt), t)),
                 )
-                .when(typeof w7?.usedPercent === "number", (el) =>
+                .when(!isAgy && typeof w7?.usedPercent === "number", (el) =>
                   el.child(this.renderBar("7d", w7.usedPercent, formatReset(w7.resetsAt), t)),
                 )
-                .when(!hasWindows && r.peakCtx !== null, (el) =>
+                .when(!isAgy && !hasWindows && r.peakCtx !== null, (el) =>
                   el.child(this.renderBar("ctx", r.peakCtx, "peak", t)),
                 );
             }),
