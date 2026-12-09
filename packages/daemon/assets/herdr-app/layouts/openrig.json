@@ -17,8 +17,8 @@
         { "value": "hidden", "label": "Hidden" }
       ],
       "set": {
-        "rail": { "openrig-left": { "size": { "px": 64 } } },
-        "hidden": { "openrig-left": { "hidden": true } }
+        "rail": { "sidebar": { "size": { "px": 64 } } },
+        "hidden": { "sidebar": { "hidden": true } }
       }
     },
     "drawer_mode": {
@@ -71,8 +71,8 @@
         { "value": "comfortable", "label": "Comfortable" }
       ],
       "set": {
-        "compact": { "openrig-tabs": { "content": { "pane": { "gap": 4 } } } },
-        "comfortable": { "openrig-tabs": { "content": { "pane": { "gap": 8 } } } }
+        "compact": { "main": { "content": { "pane": { "gap": 4 } } } },
+        "comfortable": { "main": { "content": { "pane": { "gap": 8 } } } }
       }
     }
   },
@@ -89,7 +89,7 @@
       "divider": { "width": 1, "color": "border", "hover": "accent" },
       "children": [
         {
-          "id": "openrig-left",
+          "id": "sidebar",
           "type": "column",
           "size": { "px": 300 },
           "min": 60,
@@ -146,25 +146,37 @@
             },
             {
               "id": "openrig-tabs",
-              "type": "block",
-              "background": "chrome",
-              "content": {
-                "tab": "active",
-                "pane": {
-                  "gap": 8,
-                  "radius": 8,
-                  "background": "background",
-                  "border": { "width": 1, "color": "border" },
-                  "focus": { "width": 1, "color": "accent" },
-                  "header": {
-                    "content": { "mod": "pane" },
-                    "height": 34,
-                    "position": "top",
-                    "reveal": "always"
-                  },
-                  "lone": false
+              "type": "column",
+              "children": [
+                {
+                  "id": "tabs",
+                  "type": "block",
+                  "size": { "px": 34 },
+                  "content": { "mod": "tabs" }
+                },
+                {
+                  "id": "main",
+                  "type": "block",
+                  "background": "chrome",
+                  "content": {
+                    "tab": "active",
+                    "pane": {
+                      "gap": 8,
+                      "radius": 8,
+                      "background": "background",
+                      "border": { "width": 1, "color": "border" },
+                      "focus": { "width": 1, "color": "accent" },
+                      "header": {
+                        "content": { "mod": "pane" },
+                        "height": 34,
+                        "position": "top",
+                        "reveal": "always"
+                      },
+                      "lone": false
+                    }
+                  }
                 }
-              }
+              ]
             }
           ]
         },

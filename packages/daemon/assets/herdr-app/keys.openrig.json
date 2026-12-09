@@ -6,7 +6,7 @@
     "alt-4": { "command": "layout.select", "args": { "stack": "openrig-drawer", "child": "openrig-inbox" } },
     "alt-5": { "command": "layout.select", "args": { "stack": "openrig-drawer", "child": "openrig-queue" } },
     "alt-6": { "command": "layout.select", "args": { "stack": "openrig-drawer", "child": "openrig-inspector" } },
-    "ctrl-shift-b": { "command": "layout.toggle", "args": { "id": "openrig-left" } },
+    "ctrl-shift-b": { "command": "layout.toggle", "args": { "id": "sidebar" } },
     "ctrl-shift-i": { "command": "layout.toggle", "args": { "id": "openrig-drawer" } },
     "ctrl-shift-j": "openrig-inbox.next",
     "ctrl-shift-n": { "command": "mod.open", "args": { "name": "openrig-launcher" } }

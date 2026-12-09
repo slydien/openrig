@@ -19,7 +19,7 @@
       "title": "OpenRig: Toggle fleet sidebar",
       "group": "OpenRig",
       "command": "layout.toggle",
-      "args": { "id": "openrig-left" },
+      "args": { "id": "sidebar" },
       "words": "sidebar rigs fleet"
     },
     {

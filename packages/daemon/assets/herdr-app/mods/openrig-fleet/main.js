@@ -147,6 +147,8 @@ export default class OpenRigFleet extends View {
   }
 
   handleKey(e, cx) {
+    // Never intercept modified shortcuts (alt/ctrl/cmd) — let Herdr's global keybindings handle them.
+    if (e.modifiers?.alt || e.modifiers?.control || e.modifiers?.platform) return;
     const snap = shared("openrig.state") || {};
     const opts = layoutOptions();
     const hideLegacyTui = opts.hide_legacy_tui_seat !== false;

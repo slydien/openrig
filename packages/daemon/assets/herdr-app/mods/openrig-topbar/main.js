@@ -6,6 +6,7 @@ import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import {
   checking,
+  focused,
   layout,
   layoutOptions,
   machines,
@@ -43,6 +44,7 @@ export default class OpenRigTopbar extends View {
     this.lastBadge = null;
     this.lastTitle = null;
     this.lastRefreshToken = 0;
+    this.lastFocusKey = null;
 
     if (checking()) return;
 
@@ -203,6 +205,17 @@ export default class OpenRigTopbar extends View {
     const dockedBody = findNode(tree, "openrig-seat-stage-body");
     const dockedTerm = dockedBody?.content?.terminal || null;
     const dockedTitle = dockedHeader?.content?.props?.title || null;
+
+    // When the user switches space/tab via Herdr keybinds (alt-1..9, cmd-t, ctrl-tab, etc.)
+    // while viewing Pulse or Explorer, surface the active Terminals stack child automatically.
+    if (!checking()) {
+      const f = focused();
+      const focusKey = f?.space && f?.tab ? `${f.space}:${f.tab}` : null;
+      if (focusKey && this.lastFocusKey && focusKey !== this.lastFocusKey && stageActive !== "openrig-tabs") {
+        run("layout.select", { stack: "openrig-stage", child: "openrig-tabs" });
+      }
+      if (focusKey) this.lastFocusKey = focusKey;
+    }
 
     if (!checking() && dockedTerm) {
       const liveSet = new Set((terminals() || []).filter((tm) => tm?.state === "live").map((tm) => tm.address));
