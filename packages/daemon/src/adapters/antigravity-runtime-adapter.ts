@@ -43,6 +43,7 @@ import {
   type AntigravitySeatState,
 } from "./antigravity-seat-protocol.js";
 import { antigravityPostureArgs } from "./yolo-mode.js";
+import { shellQuote } from "./shell-quote.js";
 
 export type AntigravityTerminalOps = Pick<
   TmuxAdapter,
@@ -92,6 +93,9 @@ export interface AntigravityRuntimeAdapterDeps {
   nodeExecutable?: string;
   activityRelayPath?: string;
   teamPermissionsPath?: string;
+  /** Stages OpenRig's status line script and returns its path, or undefined when it can't. The seat's status bar
+   *  then shows the provider quotas agy passes to it. */
+  stageStatusLineScript?: () => string | undefined;
   sandboxAvailable?: () => boolean;
   sleep?: (ms: number) => Promise<void>;
   now?: () => Date;
@@ -126,6 +130,7 @@ export class AntigravityRuntimeAdapter implements RuntimeAdapter {
   private readonly nodeExecutable: string;
   private readonly activityRelayPath: string;
   private readonly teamPermissionsPath: string;
+  private readonly stageStatusLineScript: (() => string | undefined) | undefined;
   private readonly sandboxAvailable: () => boolean;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly now: () => Date;
@@ -140,6 +145,7 @@ export class AntigravityRuntimeAdapter implements RuntimeAdapter {
     this.nodeExecutable = deps.nodeExecutable ?? durableNodeExecutable();
     this.activityRelayPath = deps.activityRelayPath ?? DEFAULT_ACTIVITY_RELAY();
     this.teamPermissionsPath = deps.teamPermissionsPath ?? DEFAULT_TEAM_PERMISSIONS();
+    this.stageStatusLineScript = deps.stageStatusLineScript;
     this.sandboxAvailable = deps.sandboxAvailable ?? (() => false);
     this.sleep = deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     this.now = deps.now ?? (() => new Date());
@@ -412,10 +418,13 @@ export class AntigravityRuntimeAdapter implements RuntimeAdapter {
     });
     this.fsOps.writeFile(seatPaths.statePath, `${JSON.stringify(pending, null, 2)}\n`, 0o600);
 
+    let statusLineScript: string | undefined;
+    try { statusLineScript = this.stageStatusLineScript?.(); } catch { statusLineScript = undefined; }
     const launchSettings = buildAntigravityLaunchSettings({
       cwd: binding.cwd,
       nonInterruptive: binding.nonInterruptive,
       resolvedPosture: binding.launchPosture,
+      ...(statusLineScript ? { statusLineCommand: [this.nodeExecutable, statusLineScript].map(shellQuote).join(" ") } : {}),
     });
     this.fsOps.writeFile(seatPaths.settingsPath, `${JSON.stringify(launchSettings, null, 2)}\n`, 0o600);
 

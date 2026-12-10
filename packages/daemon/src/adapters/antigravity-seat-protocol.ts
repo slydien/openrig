@@ -93,6 +93,8 @@ export interface AntigravityLaunchSettingsOpts {
   nonInterruptive?: boolean;
   resolvedPosture?: ResolvedLaunchPosture;
   altScreenMode?: "never" | "default" | "always";
+  /** Shell command agy runs to render its status line (it reads agy's status line JSON on stdin). */
+  statusLineCommand?: string;
   extraSettings?: Record<string, unknown>;
 }
 
@@ -109,6 +111,7 @@ export function buildAntigravityLaunchSettings(opts: AntigravityLaunchSettingsOp
     queuedMessages: "queue",
     trustedWorkspaces: [opts.cwd],
     ...(autoArtifacts ? { artifactReviewPolicy: "always-proceed" } : {}),
+    ...(opts.statusLineCommand ? { statusLine: { type: "command", command: opts.statusLineCommand } } : {}),
     ...(opts.extraSettings ?? {}),
   };
 }

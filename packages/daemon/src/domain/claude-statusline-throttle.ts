@@ -70,7 +70,8 @@ export interface ThrottledCollectorInput {
  * - `"session_id":"` is in the input and the id after it is not empty;
  * - `"context_window":{` is in the input, its object is taken whole by counting braces, and `"used_percentage":`
  *   appears in that object exactly once (never one of another object later in the input, such as `rate_limits`).
- * It leaves (exit 0, printing nothing, as the collector prints nothing) only when both matched, the seat's sidecar
+ * It leaves (exit 0, printing nothing, so a skipped update leaves the collector's status bar row empty until the next
+ * collection) only when both matched, the seat's sidecar
  * exists, is not older than the stamp, names the same session id and holds the stamp's whole percent (a collection that
  * started and never wrote doesn't count, also where `-nt` compares whole seconds, as BusyBox's does: the sidecar must
  * be this conversation's and carry this collection's reading), the stamp names the same session id, both percents are
