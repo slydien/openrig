@@ -16,6 +16,8 @@ export class FakeHerdrCoreRpc implements HerdrCoreRpcTransport {
   readonly interrupts: string[] = [];
   readonly screens = new Map<string, string>();
   failLabelOn: string | null = null;
+  /** A terminal.label on this address is applied, then reported as a timeout (the request landed late). */
+  labelTimesOutAfterApplyingOn: string | null = null;
   /** A terminal started without argv or line shows its shell (bash) in the foreground, as herdr-core reports it. */
   shellForeground = false;
   private eventListener: ((e: HerdrCoreEvent) => void) | null = null;
@@ -108,11 +110,13 @@ export class FakeHerdrCoreRpc implements HerdrCoreRpcTransport {
       const term = this.terminals.get(String(params.terminal));
       if (!term) throw new HerdrCoreRpcError("not_found", "not found");
       if (this.failLabelOn === term.address) throw new HerdrCoreRpcError("unavailable", "label failed");
+      const landsButTimesOut = this.labelTimesOutAfterApplyingOn === term.address;
       // As herdr-core does: `key=""` removes a label. The result is the terminal.
       for (const [key, value] of Object.entries(params.labels as Record<string, string>)) {
         if (value === "") delete term.labels[key];
         else term.labels[key] = value;
       }
+      if (landsButTimesOut) throw new HerdrCoreRpcError("timeout", "label timed out after the core applied it");
       return { ...term, labels: { ...term.labels } } as T;
     }
 

@@ -890,15 +890,36 @@ export class HerdrCoreAdapter extends TmuxAdapter implements SeatTerminalBackend
       this.deliveryGuard?.checkInput(input.nodeId);
       // The seat's terminal gives up its name first: for a moment no terminal holds the seat, never two.
       await this.setLabels(seat.address, HerdrCoreAdapter.relabel(seatLabels, stagedLabels));
+      /** Which name a terminal carries now, read fresh (null: unreadable). A relabel that timed out may still have landed. */
+      const nameOf = async (address: string): Promise<string | null | undefined> => {
+        try {
+          const term = await this.rpc.call<HerdrCoreTerminal>("terminal.get", { terminal: address });
+          if (term?.state !== "live") return undefined;
+          this.terminalCache.set(address, term);
+          return term.labels?.["openrig.seat"];
+        } catch { return null; }
+      };
       try {
         await this.setLabels(staged.address, HerdrCoreAdapter.relabel(stagedLabels, seatLabels));
       } catch (error) {
-        try { await this.setLabels(seat.address, HerdrCoreAdapter.relabel(stagedLabels, seatLabels)); }
-        catch (undo) {
-          throw new Error(`The exchange stopped halfway (${(error as Error).message}) and couldn't be undone (${(undo as Error).message}): `
-            + `terminal ${seat.address} is labelled ${input.stagingSession} and no terminal holds ${input.canonicalSession}.`);
+        // Undo only when the staged terminal positively doesn't carry the seat's name: if the failed request landed
+        // anyway, the exchange happened, and undoing it would leave two terminals holding the seat.
+        const stagedName = await nameOf(staged.address);
+        if (stagedName === null) {
+          throw new Error(`The exchange stopped halfway (${(error as Error).message}) and the staged terminal ${staged.address} couldn't be read `
+            + `to tell whether it took the seat's name; nothing more was changed. Terminal ${seat.address} is labelled ${input.stagingSession}.`);
         }
-        throw new Error(`The staged terminal couldn't be relabelled (${(error as Error).message}); nothing was exchanged.`);
+        if (stagedName !== input.canonicalSession) {
+          try { await this.setLabels(seat.address, HerdrCoreAdapter.relabel(stagedLabels, seatLabels)); }
+          catch (undo) {
+            if (await nameOf(seat.address) !== input.canonicalSession) {
+              throw new Error(`The exchange stopped halfway (${(error as Error).message}) and couldn't be undone (${(undo as Error).message}): `
+                + `terminal ${seat.address} is labelled ${input.stagingSession} and no terminal holds ${input.canonicalSession}.`);
+            }
+          }
+          throw new Error(`The staged terminal couldn't be relabelled (${(error as Error).message}); nothing was exchanged.`);
+        }
+        // The relabel landed despite the error: carry on as an exchange.
       }
       this.seatToAddress.set(input.canonicalSession, staged.address);
       this.seatToAddress.set(input.stagingSession, seat.address);

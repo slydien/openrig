@@ -161,6 +161,36 @@ describe("runtime switch on herdr-core", () => {
     expect(labelled(SEAT).map((t) => t.address)).toEqual([seatAddress]);
   });
 
+  it("recover after a restart between the exchange and the commit puts the Antigravity occupant back and retires the successor", async () => {
+    const svc = service();
+    successorConfirms(svc);
+    // The daemon stops right after the exchange, before the commit.
+    const exchange = hc.swapRuntimeSwitchPanes.bind(hc);
+    hc.swapRuntimeSwitchPanes = async (input) => { await exchange(input); throw new Error("daemon stopped"); };
+    await expect(svc.setRuntime({ seatRef: SEAT, runtime: "claude-code", reason: "Antigravity quota out" })).rejects.toThrow("daemon stopped");
+    const row = switchRow()!;
+    expect(row).toMatchObject({ phase: "confirmed", committed_at: null });
+    const successor = row.successor_pane!;
+    // Exchanged: the seat's name labels the successor; the staging name labels the predecessor, with the successor's
+    // generation (session labels follow the name), which is what recover adopts it by.
+    expect(labelled(SEAT).map((t) => t.address)).toEqual([successor]);
+    expect(labelled(row.staging_session).map((t) => t.address)).toEqual([seatAddress]);
+    expect(rpc.terminals.get(seatAddress)!.labels["openrig.generation"]).toBe(row.successor_generation);
+
+    // A fresh adapter and guard on the same core: only labels and the switch record are left.
+    hc = new HerdrCoreAdapter({ rpc, daemonInstance: "inst", onTerminalRebound: (seat, from, to) => rebinds.push({ seat, from, to }) });
+    hc.deliveryGuard = new SeatDeliveryGuard(db, (target) => resolveGuardTarget(db, target));
+    onSleep = undefined;
+    expect(await service().recover(nodeId)).toMatchObject({ ok: true, switchId: row.id });
+    expect(switchRow()).toMatchObject({ phase: "abandoned", attention: null, committed_at: null });
+    expect(rpc.terminals.has(successor)).toBe(false);
+    expect(labelled(SEAT).map((t) => t.address)).toEqual([seatAddress]);
+    expect(rpc.terminals.get(seatAddress)!.labels).toMatchObject({ "openrig.runtime": "antigravity", "openrig.generation": sessionRegistry.currentOccupantTenure(nodeId)!.generationUuid });
+    expect(await hc.resolveTerminalAddress(SEAT)).toBe(seatAddress);
+    expect(rebinds.at(-1)).toEqual({ seat: SEAT, from: successor, to: seatAddress });
+    expect((db.prepare("SELECT runtime FROM nodes WHERE id = ?").get(nodeId) as { runtime: string }).runtime).toBe("antigravity");
+  });
+
   it("recover clears an abandoned switch whose staging terminal was already removed by hand", async () => {
     const svc = service();
     await svc.setRuntime({ seatRef: SEAT, runtime: "claude-code", reason: "Antigravity quota out", confirmTimeoutMs: 3000 });
@@ -221,6 +251,18 @@ describe("HerdrCoreAdapter runtime-switch exchange", () => {
     rpc.failLabelOn = null;
     expect(await hc.resolveTerminalAddress(SEAT)).toBe("t1");
     expect(rebinds).toEqual([]);
+  });
+
+  it("a relabel that times out after landing finishes the exchange instead of undoing it, so one terminal holds the seat", async () => {
+    const { rpc, hc, rebinds } = await setup();
+    rpc.labelTimesOutAfterApplyingOn = "t2";
+    expect(await swap(hc, "t1", "t2")).toEqual({ ok: true });
+    rpc.labelTimesOutAfterApplyingOn = null;
+    const holders = [...rpc.terminals.values()].filter((t) => t.labels["openrig.seat"] === SEAT).map((t) => t.address);
+    expect(holders).toEqual(["t2"]);
+    expect(await hc.resolveTerminalAddress(SEAT)).toBe("t2");
+    expect(await hc.resolveTerminalAddress("openrig-switch-x")).toBe("t1");
+    expect(rebinds).toEqual([{ seat: SEAT, from: "t1", to: "t2" }]);
   });
 
   it("adopts a staging terminal by its labels after a restart, and sets the seat's runtime labels after a commit", async () => {
