@@ -26,7 +26,8 @@ describe("rig claude-context-collector", () => {
     const result = invoke([context, provider], { OPENRIG_HOME: home, OPENRIG_SESSION_NAME: "dev-worker@demo",
       OPENRIG_OCCUPANT_GENERATION: "generation-current", CLAUDE_CODE_AUTO_COMPACT_WINDOW: "150000" });
     expect({ status: result.status, error: result.error, stderr: result.stderr }).toEqual({ status: 0, error: undefined, stderr: "" });
-    expect(result.stdout).toBe("");
+    // The status bar line (the fixture's reset has passed, so it shows no time).
+    expect(result.stdout).toBe("5h 12% · ctx 42%\n");
     expect(fs.readdirSync(context)).toEqual(["dev-worker@demo.json"]);
     expect(JSON.parse(fs.readFileSync(path.join(context, "dev-worker@demo.json"), "utf8"))).toMatchObject({
       session_name: "dev-worker@demo", occupant_generation: "generation-current", session_id: "native-session",

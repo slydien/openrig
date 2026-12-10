@@ -1204,3 +1204,95 @@ describe("re-seating the collector from a read-only asset", () => {
     expect(readdirSync(dirname(dest)).filter((f) => f.includes(".tmp"))).toEqual([]);
   });
 });
+
+describe("collector status bar line", () => {
+  const collectorPath = join(import.meta.dirname, "../assets/claude-statusline-context.cjs");
+  let tmpDir: string;
+  beforeEach(() => { tmpDir = mkdtempSync(join(tmpdir(), "collector-line-")); });
+  afterEach(() => { rmSync(tmpDir, { recursive: true, force: true }); });
+
+  const run = (payload: unknown, args: string[] = []) => spawnSync(process.execPath, [collectorPath, ...args], {
+    input: typeof payload === "string" ? payload : JSON.stringify(payload),
+    encoding: "utf8",
+    env: { ...process.env, TZ: "UTC", OPENRIG_SESSION_NAME: "" },
+  });
+  const inHours = (h: number) => new Date(Date.now() + h * 3600_000);
+  const hhmm = (d: Date) => `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+  it("prints both quota windows with their resets and the context use", () => {
+    const fiveHour = inHours(3);
+    const week = inHours(24 * 4);
+    const r = run({
+      context_window: { used_percentage: 34.4 },
+      rate_limits: {
+        five_hour: { used_percentage: 53.2, resets_at: Math.floor(fiveHour.getTime() / 1000) },
+        seven_day: { used_percentage: 45, resets_at: week.toISOString() },
+      },
+    });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe(`5h 53% (${hhmm(fiveHour)}) · wk 45% (${months[week.getUTCMonth()]} ${week.getUTCDate()}) · ctx 34%\n`);
+  });
+
+  it("shows nothing for a missing window and no reset that has passed", () => {
+    const r = run({
+      context_window: { used_percentage: 10 },
+      rate_limits: { seven_day: { used_percentage: 7, resets_at: inHours(-1).toISOString() } },
+    });
+    expect(r.stdout).toBe("wk 7% · ctx 10%\n");
+  });
+
+  it("shows a window without a reset time, and keeps every percent within 0 to 100", () => {
+    const r = run({
+      context_window: { used_percentage: 140 },
+      rate_limits: { five_hour: { used_percentage: 61 }, seven_day: { used_percentage: -3, resets_at: null } },
+    });
+    expect(r.stdout).toBe("5h 61% · wk 0% · ctx 100%\n");
+    const agy = run({ quota: { "gemini-weekly": { remaining_fraction: -0.5 }, "new-bucket": { remaining_fraction: 1.4 } } });
+    expect(agy.stdout).toBe("gem wk 100% │ new-bucket 0%\n");
+  });
+
+  it("prints nothing for a payload it can't read, and still exits 0", () => {
+    const r = run("not json");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe("");
+  });
+
+  it("prints the line and still writes both sidecars when given output folders", () => {
+    const contextDir = join(tmpDir, "context");
+    const usageDir = join(tmpDir, "usage");
+    const r = run({
+      session_name: "dev-impl@test",
+      context_window: { used_percentage: 67 },
+      rate_limits: { five_hour: { used_percentage: 42, resets_at: inHours(2).toISOString() } },
+    }, [contextDir, usageDir]);
+    expect(r.stdout).toMatch(/^5h 42% \(\d\d:\d\d\) · ctx 67%\n$/);
+    expect(JSON.parse(readFileSync(join(contextDir, "dev-impl@test.json"), "utf8")).context_window.used_percentage).toBe(67);
+    expect(JSON.parse(readFileSync(join(usageDir, "dev-impl@test.json"), "utf8")).rateLimits.five_hour.usedPercent).toBe(42);
+  });
+
+  it("renders Antigravity's quota buckets as used percent, with off for a disabled bucket", () => {
+    const week = inHours(24 * 4);
+    const r = run({
+      product: "antigravity",
+      context_window: { used_percentage: 12 },
+      quota: {
+        "3p-weekly": { remaining_fraction: 1 },
+        "gemini-weekly": { remaining_fraction: 0, reset_time: week.toISOString(), reset_in_seconds: 1 },
+        "3p-5h": { remaining_fraction: 0.75 },
+        "gemini-5h": { remaining_fraction: 1, reset_time: inHours(2).toISOString(), disabled: true },
+        "broken": "x",
+      },
+    });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe(`gem 5h off · wk 100% (${months[week.getUTCMonth()]} ${week.getUTCDate()}) │ 3p 5h 25% · wk 0% · ctx 12%\n`);
+  });
+
+  it("with no arguments only prints, writing no files", () => {
+    const r = spawnSync(process.execPath, [collectorPath], {
+      cwd: tmpDir, encoding: "utf8", input: JSON.stringify({ context_window: { used_percentage: 5 } }),
+    });
+    expect(r.stdout).toBe("ctx 5%\n");
+    expect(readdirSync(tmpDir)).toEqual([]);
+  });
+});

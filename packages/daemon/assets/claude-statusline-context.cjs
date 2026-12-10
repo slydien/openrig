@@ -1,9 +1,14 @@
 #!/usr/bin/env node
 // OpenRig Claude Status Line Context Collector
 // Reads Claude status line JSON from stdin, extracts context window data,
-// and writes atomically to a sidecar file.
+// and writes atomically to a sidecar file. It also prints one short line for
+// Claude's status bar: the subscription quotas and context use, for example
+// `5h 53% (13:00) · wk 45% (Dec 15) · ctx 34%`.
 //
-// Usage: node claude-statusline-context.js <context-output-path-or-dir> [provider-usage-dir]
+// Usage: node claude-statusline-context.js [<context-output-path-or-dir> [provider-usage-dir]]
+// With no arguments it only prints the line: a person's own Claude sessions, and
+// Antigravity (`agy`), whose status line input carries a `quota` map instead of
+// `rate_limits`, for example `gem 5h off · wk 100% (Dec 15) │ 3p 5h 0% · wk 0% · ctx 0%`.
 
 const fs = require("fs");
 const path = require("path");
@@ -11,9 +16,6 @@ const { randomUUID } = require("node:crypto");
 
 const outputTarget = process.argv[2];
 const providerUsageTarget = process.argv[3];
-if (!outputTarget) {
-  process.exit(0); // No output path — silently exit
-}
 
 function logFailure(message, error) {
   const suffix = error && error.message ? `: ${error.message}` : "";
@@ -26,6 +28,8 @@ process.stdin.on("data", (chunk) => { input += chunk; });
 process.stdin.on("end", () => {
   try {
     const raw = JSON.parse(input);
+    printStatusLine(raw);
+    if (!outputTarget) return; // No output path: print only.
     const contextWindow = raw.context_window;
     if (!contextWindow) {
       logFailure("missing context_window in Claude status line payload");
@@ -87,6 +91,85 @@ process.stdin.on("end", () => {
     process.exit(0);
   }
 });
+
+// The status bar line. Printing never stops collection: a failure here prints nothing.
+function printStatusLine(raw) {
+  try {
+    const line = formatStatusLine(raw, new Date());
+    if (line) process.stdout.write(line + "\n");
+  } catch {
+    // Keep collecting.
+  }
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function formatStatusLine(raw, now) {
+  if (raw && raw.quota && typeof raw.quota === "object" && !Array.isArray(raw.quota)) return formatAgyStatusLine(raw, now);
+  const parts = [];
+  // Read here rather than through normalizeRateLimits, which drops a window without a reset time: the bar still shows
+  // its percent.
+  const limits = raw && raw.rate_limits && typeof raw.rate_limits === "object" ? raw.rate_limits : {};
+  const windows = [["five_hour", "5h"], ["seven_day", "wk"]];
+  for (const [key, label] of windows) {
+    const window = limits[key];
+    if (!window || typeof window !== "object" || typeof window.used_percentage !== "number"
+      || !Number.isFinite(window.used_percentage)) continue;
+    const reset = typeof window.resets_at === "number" ? new Date(window.resets_at * 1000) : new Date(window.resets_at);
+    let when = "";
+    if (window.resets_at != null && !Number.isNaN(reset.getTime()) && reset.getTime() > now.getTime()) {
+      const sameDay = reset.toDateString() === now.toDateString();
+      when = key === "five_hour" || sameDay
+        ? ` (${pad(reset.getHours())}:${pad(reset.getMinutes())})`
+        : ` (${MONTHS[reset.getMonth()]} ${reset.getDate()})`;
+    }
+    parts.push(`${label} ${percent(window.used_percentage)}%${when}`);
+  }
+  const ctx = raw && raw.context_window && raw.context_window.used_percentage;
+  if (typeof ctx === "number" && Number.isFinite(ctx)) parts.push(`ctx ${percent(ctx)}%`);
+  return parts.join(" · ");
+}
+
+// Antigravity: `quota` maps bucket names such as `gemini-5h`, `gemini-weekly`, `3p-5h` (Claude and GPT models) and
+// `3p-weekly` to { remaining_fraction, reset_time?, disabled? }. Shown as used percent, like Claude's line. A bucket
+// name this doesn't know is kept, under its own name, so a new quota agy adds still shows.
+function formatAgyStatusLine(raw, now) {
+  const groups = new Map();
+  for (const [name, bucket] of Object.entries(raw.quota)) {
+    if (!bucket || typeof bucket !== "object") continue;
+    const match = /^(.*)-(5h|weekly)$/.exec(name);
+    const group = match ? (match[1] === "gemini" ? "gem" : match[1]) : name;
+    const window = match ? (match[2] === "weekly" ? "wk" : "5h") : "";
+    let text;
+    if (bucket.disabled === true) text = "off";
+    else if (typeof bucket.remaining_fraction === "number" && Number.isFinite(bucket.remaining_fraction)) {
+      text = `${percent((1 - bucket.remaining_fraction) * 100)}%`;
+      const reset = new Date(bucket.reset_time);
+      if (typeof bucket.reset_time === "string" && !Number.isNaN(reset.getTime()) && reset.getTime() > now.getTime()) {
+        text += window === "5h" || reset.toDateString() === now.toDateString()
+          ? ` (${pad(reset.getHours())}:${pad(reset.getMinutes())})`
+          : ` (${MONTHS[reset.getMonth()]} ${reset.getDate()})`;
+      }
+    } else continue;
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group).push({ window, text });
+  }
+  const order = { "5h": 0, wk: 1, "": 2 };
+  const parts = [...groups.entries()]
+    .sort(([a], [b]) => (a === "gem" ? -1 : b === "gem" ? 1 : a.localeCompare(b)))
+    .map(([group, windows]) => group + " " + windows
+      .sort((a, b) => order[a.window] - order[b.window])
+      .map((w) => (w.window ? `${w.window} ${w.text}` : w.text)).join(" · "));
+  let line = parts.join(" │ ");
+  const ctx = raw.context_window && raw.context_window.used_percentage;
+  if (typeof ctx === "number" && Number.isFinite(ctx)) line += (line ? " · " : "") + `ctx ${percent(ctx)}%`;
+  return line;
+}
+
+// A whole percent from 0 to 100, whatever the input says.
+function percent(value) { return Math.min(100, Math.max(0, Math.round(value))); }
+
+function pad(n) { return String(n).padStart(2, "0"); }
 
 // Native launches compare the last committed reading directly. A skipped update leaves its timestamp intact.
 function withinInterval(outputPath, sample, seconds) {

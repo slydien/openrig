@@ -1974,10 +1974,11 @@ const SEAT_IDLE_SHAPES: {
       default: "⏸ manual mode on · ← for agents",
     },
     // No rows list the statusLine between the closing rule and the footer. OpenRig's collector
-    // (provisionContextCollector, assets/claude-statusline-context.cjs) prints nothing to stdout, and Claude Code
-    // 2.1.296 draws no row for an empty statusLine in the classic renderer OpenRig launches with
-    // (CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1), so the footer sits right under the closing rule. A person's own
-    // statusLine command (kept by provisionContextCollector) prints rows there that no list can name, so
+    // (provisionContextCollector, assets/claude-statusline-context.cjs) prints one row of quotas and context use
+    // (`5h 64% (13:00) · wk 46% (Dec 15) · ctx 9%`), or nothing before Claude reports either (Claude Code 2.1.296
+    // draws no row for an empty statusLine in the classic renderer OpenRig launches with,
+    // CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1, and the footer then sits right under the closing rule). That row, and
+    // a person's own statusLine command (kept by provisionContextCollector), print rows there that no list can name, so
     // claudeSeatIdle trusts them by position, as findClaudeComposer does since #2703 and composerRegion (the send's box
     // reader) does too, except the rows CLAUDE_NOT_STATUS_LINE_ROW rules out: blank, prompt-, menu- or dialog-shaped
     // rows (#2798). That includes the indicator Claude draws at the right of the first statusLine row.

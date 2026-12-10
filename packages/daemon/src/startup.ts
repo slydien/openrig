@@ -1449,6 +1449,8 @@ export async function createDaemon(opts?: DaemonOptions): Promise<DaemonResult> 
   const antigravityAdapter = new AntigravityRuntimeAdapter({
     tmux: tmuxAdapter,
     stateRoot: nodePath.join(OPENRIG_HOME, "state", "antigravity"),
+    // The Claude collector also renders agy's status line (quotas); seats share its staged copy.
+    stageStatusLineScript: () => claudeAdapter.stageContextCollector(),
   });
   // OPR.0.5.1.1 — the stub runtime adapter (Pi-shaped node-script runner in a pane).
   // Same fsOps shape as Pi; the compiled runner entry lives in the daemon dist.

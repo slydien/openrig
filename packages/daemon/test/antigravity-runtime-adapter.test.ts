@@ -323,6 +323,42 @@ describe("Antigravity CLI runtime support", () => {
     expect(sentCommand).toContain("ec33ebf9-0cba-4100-8142-c61503f6c587");
   });
 
+  it("sets the seat's status line to OpenRig's script only when the script is staged", async () => {
+    expect(buildAntigravityLaunchSettings({ cwd: cwdDir }).statusLine).toBeUndefined();
+    expect(buildAntigravityLaunchSettings({ cwd: cwdDir, statusLineCommand: "node /x/s.cjs" }).statusLine)
+      .toEqual({ type: "command", command: "node /x/s.cjs" });
+
+    const binding = makeBinding();
+    const seatPaths = antigravitySeatPaths(stateRoot, binding.tmuxSession);
+    const tmuxStub: AntigravityTerminalOps = {
+      hasSession: async () => true,
+      getPaneCommand: async () => "agy",
+      capturePaneContent: async () => "Antigravity CLI · auto mode\n❯ ",
+      sendShellCommand: async () => {
+        const pending = parseAntigravitySeatState(fs.readFileSync(seatPaths.statePath, "utf8"))!;
+        fs.writeFileSync(seatPaths.statePath, JSON.stringify({ ...pending, ready: true, conversationId: "c-1", updatedAt: new Date().toISOString() }));
+        return { ok: true, output: "" };
+      },
+      sendText: async () => ({ ok: true, output: "" }),
+      sendKeys: async () => ({ ok: true, output: "" }),
+    };
+    const launchWith = async (stageStatusLineScript?: () => string | undefined) => {
+      const adapter = new AntigravityRuntimeAdapter({
+        tmux: tmuxStub, stateRoot, sleep: async () => {}, launchWaitAttempts: 3,
+        nodeExecutable: "/opt/node dir/node", stageStatusLineScript,
+      });
+      const res = await adapter.launchHarness(binding, { name: "dev-build" });
+      expect(res.ok).toBe(true);
+      return JSON.parse(fs.readFileSync(seatPaths.settingsPath, "utf8")) as Record<string, unknown>;
+    };
+
+    expect((await launchWith(() => "/state/collector.cjs")).statusLine)
+      .toEqual({ type: "command", command: "'/opt/node dir/node' '/state/collector.cjs'" });
+    expect((await launchWith(() => undefined)).statusLine).toBeUndefined();
+    expect((await launchWith(() => { throw new Error("no state dir"); })).statusLine).toBeUndefined();
+    expect((await launchWith()).statusLine).toBeUndefined();
+  });
+
   it("classifies Antigravity readiness gates accurately", () => {
     expect(assessAntigravityProbe({ runtime: "antigravity", paneCommand: "agy", paneContent: "Conversation not found" }).code)
       .toBe("no_conversation_found");
