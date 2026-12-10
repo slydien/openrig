@@ -343,6 +343,16 @@ export class EventBus {
     return rows.map((row) => this.rowToPersistedEvent(row));
   }
 
+  /** The newest `limit` stored events of the given types (of one rig when `rigId` is given), newest first: a bounded,
+   *  read-only list for readers that poll rather than hold the SSE stream open. */
+  recentOfTypes(types: readonly string[], limit: number, rigId?: string): PersistedEvent[] {
+    if (types.length === 0 || limit <= 0) return [];
+    const rows = this.db.prepare(`SELECT seq, rig_id, node_id, type, payload, created_at FROM events WHERE `
+      + `type IN (${types.map(() => "?").join(", ")})${rigId ? " AND rig_id = ?" : ""} ORDER BY seq DESC LIMIT ?`)
+      .all(...types, ...(rigId ? [rigId] : []), limit) as EventRow[];
+    return rows.map((row) => this.rowToPersistedEvent(row));
+  }
+
   /** The seq after which the newest `count` events start (of one rig when `rigId` is given), not counting the `omit`
    *  types: 0 when there are no more than `count`, the newest seq for 0. A count past a safe integer is more than any log
    *  holds: never an OFFSET SQLite cannot take. */

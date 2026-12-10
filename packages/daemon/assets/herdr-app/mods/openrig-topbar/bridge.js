@@ -216,6 +216,38 @@ function parseTerminalPrompt(content) {
   return { question, detail, options };
 }
 
+// The seats a rig's parked diagnosis (GET /api/activity/parked?rig=) reports as parked: {seat, reason}. Only a definite
+// `parked: true`; the diagnosis also answers "indeterminate", which isn't a parked seat.
+export function parkedSeats(json) {
+  const seats = Array.isArray(json?.rig?.seats) ? json.rig.seats : [];
+  return seats.filter((s) => s && s.parked === true && s.sessionName).map((s) => ({ seat: s.sessionName, reason: s.reason || "" }));
+}
+
+const SEAT_ADDRESS = /^[^@\s]+@[^@\s]+$/;
+
+// A Mission Control view row (human-gate, my-queue) in the fields every mod reads (title, detail, seat, id). The view's
+// own fields are qitemSummary, nextAction, rawSourceRef and qitemId; they stay on the item too.
+export function fromViewRow(row) {
+  const ref = String(row?.rawSourceRef || row?.rigOrMissionName || "");
+  return {
+    ...row,
+    id: row?.qitemId || row?.id,
+    kind: row?.kind || "queue",
+    title: row?.title || row?.qitemSummary || row?.nextAction || "",
+    detail: row?.detail || row?.nextAction || "",
+    seat: row?.seat || (SEAT_ADDRESS.test(ref) ? ref : ""),
+  };
+}
+
+// An attention item (GET /api/attention) likewise: its summary is the title, the seat that asked is the seat.
+export function fromAttention(item) {
+  return {
+    ...item,
+    title: item?.title || item?.summary || "",
+    seat: item?.seat || item?.asker || "",
+  };
+}
+
 function normalizeSeats(rawRigs, nodesByRig, coreBySeat) {
   const rigs = [];
   const flatSeats = [];
@@ -256,6 +288,9 @@ function normalizeSeats(rawRigs, nodesByRig, coreBySeat) {
         model: n.model || n.modelName || null,
         status: String(rawStatus).toLowerCase(),
         alive: Boolean(core || n.alive || n.sessionAlive || n.sessionStatus === "running" || n.lifecycleState === "running" || n.status === "running" || n.status === "active"),
+        // The daemon's own word that the seat runs, without the app's terminal list (which can be empty or stale while
+        // the app can't reach herdr-core): what closing an ended seat's viewer is judged on.
+        running: Boolean(n.alive || n.sessionAlive || n.sessionStatus === "running" || n.lifecycleState === "running" || n.status === "running" || n.status === "active"),
         needsAttention: Boolean(n.needsAttention || needsInput),
         needsInput,
         needsInputReason,
@@ -300,27 +335,37 @@ export async function fetchMissionSnapshot(conn) {
     };
   }
 
-  const [psRes, rigsRes, humanGateRes, myQueueRes, pulseRes, queueRes, parkedRes, attnRes, usageRes] = await Promise.all([
+  const [psRes, rigsRes, humanGateRes, myQueueRes, pulseRes, queueRes, attnRes, usageRes] = await Promise.all([
     daemonRequest(conn, "/api/ps", { timeoutMs: 4000 }),
     daemonRequest(conn, "/api/rigs/summary", { timeoutMs: 4000 }),
     daemonRequest(conn, "/api/mission-control/views/human-gate", { timeoutMs: 4000 }),
     daemonRequest(conn, "/api/mission-control/views/my-queue", { timeoutMs: 4000 }),
     daemonRequest(conn, "/api/mission-control/views/active-work", { timeoutMs: 4000 }),
     daemonRequest(conn, "/api/queue/list?state=pending,in-progress,blocked&limit=500", { timeoutMs: 4000 }),
-    daemonRequest(conn, "/api/activity/parked", { timeoutMs: 4000 }),
     daemonRequest(conn, "/api/attention", { timeoutMs: 4000 }),
     daemonRequest(conn, "/api/provider/usage", { timeoutMs: 4000 }),
   ]);
 
   const rawRigs = normalizeRigList(psRes.json, rigsRes.json);
   const nodesByRig = {};
+  const parkedItems = [];
+  // Whether the rig list and every rig's seats were read: only then is a missing rig or seat really gone (the top bar
+  // closes ended seat viewers on that, never on a failed read).
+  let rigsComplete = Boolean(psRes.ok && rigsRes.ok);
   await Promise.all(
     rawRigs.map(async (r) => {
       const rigId = r.rigId || r.id || r.name;
       if (!rigId) return;
-      const nr = await daemonRequest(conn, `/api/rigs/${encodeURIComponent(rigId)}/nodes`, { timeoutMs: 4000 });
+      const rigName = r.rigName || r.name || rigId;
+      // The parked diagnosis is rig-scoped (the daemon refuses an unscoped read), so it's asked per rig.
+      const [nr, pr] = await Promise.all([
+        daemonRequest(conn, `/api/rigs/${encodeURIComponent(rigId)}/nodes`, { timeoutMs: 4000 }),
+        daemonRequest(conn, `/api/activity/parked?rig=${encodeURIComponent(rigName)}`, { timeoutMs: 4000 }),
+      ]);
       if (nr.ok && Array.isArray(nr.json)) nodesByRig[rigId] = nr.json;
       else if (nr.ok && Array.isArray(nr.json?.nodes)) nodesByRig[rigId] = nr.json.nodes;
+      else rigsComplete = false;
+      parkedItems.push(...parkedSeats(pr.ok ? pr.json : null));
     }),
   );
 
@@ -337,9 +382,9 @@ export async function fetchMissionSnapshot(conn) {
     inboxItems.push(item);
   };
 
-  for (const row of Array.isArray(humanGateRes.json?.rows) ? humanGateRes.json.rows : []) pushItem(row);
-  for (const row of Array.isArray(myQueueRes.json?.rows) ? myQueueRes.json.rows : []) pushItem(row);
-  for (const item of Array.isArray(attnRes.json?.items) ? attnRes.json.items : []) pushItem(item);
+  for (const row of Array.isArray(humanGateRes.json?.rows) ? humanGateRes.json.rows : []) pushItem(fromViewRow(row));
+  for (const row of Array.isArray(myQueueRes.json?.rows) ? myQueueRes.json.rows : []) pushItem(fromViewRow(row));
+  for (const item of Array.isArray(attnRes.json?.items) ? attnRes.json.items : []) pushItem(fromAttention(item));
 
   const promptSeats = seats.filter((s) => s.alive && s.needsInput);
   const operatorSeat = seats.find(
@@ -389,14 +434,6 @@ export async function fetchMissionSnapshot(conn) {
         ? queueRes.json
         : [];
 
-  const parkedItems = Array.isArray(parkedRes.json?.items)
-    ? parkedRes.json.items
-    : Array.isArray(parkedRes.json?.parked)
-      ? parkedRes.json.parked
-      : Array.isArray(parkedRes.json)
-        ? parkedRes.json
-        : [];
-
   const attentionCount = Math.max(
     inboxItems.length,
     typeof attnRes.json?.count === "number" ? attnRes.json.count : 0,
@@ -428,6 +465,7 @@ export async function fetchMissionSnapshot(conn) {
     connected: true,
     error: null,
     fetchedAt: Date.now(),
+    rigsComplete,
     version: health.json?.version || null,
     rigs,
     seats,

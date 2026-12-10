@@ -1,7 +1,7 @@
 // OpenRig Queue & Rig Chatroom drawer tab.
 import { View, div } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
-import { checking, exec, notify, setShared, shared, theme } from "herdr";
+import { checking, exec, notify, setShared, shared, spaces, theme } from "herdr";
 
 async function daemonFetch(method, path, body) {
   const conn = shared("openrig.conn") || { baseUrl: "http://127.0.0.1:7433", token: null, machine: null };
@@ -32,6 +32,19 @@ async function daemonFetch(method, path, body) {
 
 const OPEN_STATES = new Set(["pending", "in-progress", "blocked"]);
 
+// The person, as the app can honestly name them (the web UI records the same actor).
+const PERSON = "human@host";
+
+// A rig's Space: the one the top bar recorded for the rig (shared "openrig.rigSpaces", by Space id), else one holding a
+// tab named after the rig, or (as before) a Space named after it. Same rule as openrig-topbar/rig-space.js.
+function isRigSpace(sp, rigName, machine) {
+  if (!sp || !rigName || (sp.machine || null) !== (machine || null)) return false;
+  const recorded = (shared("openrig.rigSpaces") || {})[`${machine || ""}|${rigName}`];
+  if (recorded && (spaces() || []).some((x) => x && x.id === recorded)) return recorded === sp.id;
+  if ((sp.tabs || []).some((tb) => tb && tb.named && tb.name === rigName)) return true;
+  return Boolean(sp.named && sp.name === rigName);
+}
+
 // A row's one line: its summary, else the start of its body.
 function queueTitle(q) {
   const summary = String(q.summary || "").trim();
@@ -55,8 +68,15 @@ export default class OpenRigQueue extends View {
     this.chatInput?.release?.();
   }
 
+  // The rig the person is looking at: the one whose Space is shown, else the selected seat's, else the first.
   activeRig() {
     const snap = shared("openrig.state") || {};
+    const machine = (shared("openrig.conn") || {}).machine || null;
+    const shown = (spaces() || []).find((sp) => sp && sp.active);
+    if (shown) {
+      const rig = (snap.rigs || []).find((r) => r && isRigSpace(shown, r.name, machine));
+      if (rig) return rig;
+    }
     const selectedSeat = shared("openrig.selectedSeat");
     if (selectedSeat) {
       const seat = (snap.seats || []).find((s) => s.sessionName === selectedSeat);
@@ -84,7 +104,8 @@ export default class OpenRigQueue extends View {
     if (!rig || !message) return;
     cx.spawn(async (cx) => {
       const res = await daemonFetch("POST", `/api/rigs/${encodeURIComponent(rig.id)}/chat/send`, {
-        sender: "operator",
+        // The app has no seat identity: it sends as the daemon's unattributed person, recorded as claimed.
+        sender: PERSON,
         body: message,
       });
       if (!res.ok) {

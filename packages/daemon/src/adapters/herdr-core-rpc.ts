@@ -117,6 +117,21 @@ export function resolveHerdrCoreSocket(env: NodeJS.ProcessEnv = process.env): { 
   };
 }
 
+/** Set by the test suites' shared setup to the person's own herdr-core socket(s), joined by the path delimiter: the
+ *  core where their seats and shells live, which a test process must never reach. */
+export const TEST_REFUSE_DEFAULT_CORE_ENV = "OPENRIG_TEST_REFUSE_DEFAULT_HC";
+
+/** In a test process, refuse to reach the person's own herdr-core (TEST_REFUSE_DEFAULT_CORE_ENV): a test's terminals
+ *  there outlive the run as the person's terminals (herdr-core keeps and recovers them). Tests get a private core
+ *  from the shared setup (HC_SESSION/HC_SOCKET); anything still resolving to the person's is a leak, so it fails
+ *  loudly. A test's own private core may also be called default.sock; only the recorded paths are refused. */
+export function assertNotDefaultCoreInTests(socketPath: string, env: NodeJS.ProcessEnv = process.env): void {
+  const refused = (env[TEST_REFUSE_DEFAULT_CORE_ENV] ?? "").split(path.delimiter).filter(Boolean).map((p) => path.resolve(p));
+  if (!refused.includes(path.resolve(socketPath))) return;
+  throw new HerdrCoreRpcError("refused",
+    `test refused to reach the person's herdr-core at ${socketPath}: tests use their own core (HC_SOCKET from the test setup)`);
+}
+
 /**
  * JSON-RPC 2.0 client talking directly to herdr-core's Unix socket.
  * Uses one clean newline-delimited request/response per RPC call (matching herdr-core's
@@ -145,6 +160,7 @@ export class HerdrCoreRpcClient implements HerdrCoreRpcTransport {
 
   /** Explicitly start/wake herdr-core via `hc server start` when its socket does not yet exist. */
   async ensureServerRunning(timeoutMs = 10_000): Promise<void> {
+    assertNotDefaultCoreInTests(this.socketPath);
     try {
       await this.call("server.status", {}, 1_500);
       return;
@@ -167,6 +183,7 @@ export class HerdrCoreRpcClient implements HerdrCoreRpcTransport {
   }
 
   call<T = unknown>(method: string, params: Record<string, unknown> = {}, timeoutMs = this.defaultTimeoutMs): Promise<T> {
+    try { assertNotDefaultCoreInTests(this.socketPath); } catch (err) { return Promise.reject(err); }
     const id = this.nextId++;
     const payload = `${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`;
 
@@ -251,6 +268,7 @@ export class HerdrCoreRpcClient implements HerdrCoreRpcTransport {
     onEvent: (event: HerdrCoreEvent) => void,
     onClose?: (err?: Error) => void,
   ): Promise<{ initial: HerdrCoreSubscribeResult; close: () => void }> {
+    try { assertNotDefaultCoreInTests(this.socketPath); } catch (err) { return Promise.reject(err); }
     const id = this.nextId++;
     const payload = `${JSON.stringify({ jsonrpc: "2.0", id, method: "events.subscribe", params })}\n`;
 

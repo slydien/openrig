@@ -438,3 +438,50 @@ describe("SSE events route", () => {
     prodDb.close();
   });
 });
+
+describe("GET /api/events/recent (bounded JSON list for pollers)", () => {
+  let db: Database.Database;
+  let app: Hono;
+  let rigRepo: RigRepository;
+  let eventBus: EventBus;
+
+  beforeEach(() => {
+    db = createFullTestDb();
+    const setup = createTestApp(db);
+    app = setup.app;
+    rigRepo = setup.rigRepo;
+    eventBus = setup.eventBus;
+  });
+
+  afterEach(() => {
+    db.close();
+  });
+
+  it("returns only the named types, newest first, bounded by limit, and optionally one rig", async () => {
+    const a = rigRepo.createRig("ra");
+    const b = rigRepo.createRig("rb");
+    eventBus.emit({ type: "node.added", rigId: a.id, nodeId: "n1", logicalId: "worker" });
+    const s1 = eventBus.emit({ type: "rig.stopped", rigId: a.id });
+    eventBus.emit({ type: "rig.created", rigId: b.id });
+    const s2 = eventBus.emit({ type: "rig.stopped", rigId: b.id });
+
+    const res = await app.request("/api/events/recent?type=rig.stopped,rig.created&limit=2");
+    expect(res.status).toBe(200);
+    const body = await res.json() as { events: { seq: number; type: string }[] };
+    expect(body.events.map((e) => e.seq)).toEqual([s2.seq, s2.seq - 1]);
+    expect(body.events.every((e) => e.type === "rig.stopped" || e.type === "rig.created")).toBe(true);
+
+    const one = await (await app.request(`/api/events/recent?type=rig.stopped&type=node.added&rigId=${a.id}`)).json() as { events: { seq: number; type: string }[] };
+    expect(one.events.map((e) => e.type)).toEqual(["rig.stopped", "node.added"]);
+    expect(one.events[0]!.seq).toBe(s1.seq);
+  });
+
+  it("requires a type and a sane limit, and never returns the per-send diagnostics", async () => {
+    expect((await app.request("/api/events/recent")).status).toBe(400);
+    expect((await app.request("/api/events/recent?type=transport.delivery_evidence")).status).toBe(400);
+    expect((await app.request("/api/events/recent?type=rig.created,transport.delivery_evidence")).status).toBe(400);
+    expect((await app.request("/api/events/recent?type=rig.created&limit=0")).status).toBe(400);
+    expect((await app.request("/api/events/recent?type=rig.created&limit=abc")).status).toBe(400);
+    expect((await app.request("/api/events/recent?type=rig.created&limit=100000")).status).toBe(200);
+  });
+});

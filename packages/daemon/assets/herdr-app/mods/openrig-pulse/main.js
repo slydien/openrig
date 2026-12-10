@@ -98,7 +98,11 @@ export default class OpenRigPulse extends View {
     const blockedSeats = seats.filter((s) => s.status === "blocked");
     const doneSeats = seats.filter((s) => s.status === "done");
     const readySeats = seats.filter((s) => s.alive && !["working", "busy", "blocked", "done"].includes(s.status));
-    const upNext = queue.filter((q) => ["queued", "pending", "open", "ready"].includes(String(q.status || "").toLowerCase())).slice(0, 8);
+    // Queue rows waiting to be picked up (the daemon's field is `state`), newest first.
+    const upNext = queue
+      .filter((q) => q && q.state === "pending")
+      .sort((a, b) => String(b.tsCreated || "").localeCompare(String(a.tsCreated || "")))
+      .slice(0, 8);
 
     const card = (id, title, sub, badge, onClick) =>
       h_flex()
@@ -320,10 +324,10 @@ export default class OpenRigPulse extends View {
           t.muted,
           upNext.map((q, i) =>
             card(
-              `q-${q.id || i}`,
-              q.title || q.subject || q.id || "Queued item",
-              q.assignee || q.to || q.rigName || "",
-              q.status || "queued",
+              `q-${q.qitemId || i}`,
+              q.summary || String(q.body || "").split("\n")[0] || q.qitemId || "Queued item",
+              `→ ${q.destinationSession || "?"}`,
+              q.state || "pending",
               () => {
                 run("layout.show", { id: "openrig-drawer" });
                 run("layout.select", { stack: "openrig-drawer", child: "openrig-queue" });

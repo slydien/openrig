@@ -724,7 +724,11 @@ export async function createDaemon(opts?: DaemonOptions): Promise<DaemonResult> 
   setDaemonTmuxControl({ requested: process.env.OPENRIG_TMUX_CONTROL === "1", ...(controlExec ? { status: controlExec.status } : {}) });
   const { resolveTerminalBackendMode } = await import("./domain/terminal-backend.js");
   const { HerdrCoreAdapter } = await import("./adapters/herdr-core-adapter.js");
-  const configuredTerminalBackend = String(new ContextPackSettingsStore().resolveOne("terminal.backend").value ?? "");
+  // Only a value someone chose (config file or env) counts as configured. The store's own default ("herdr-core") is
+  // resolveTerminalBackendMode's default too, and passing it as configured would beat a test's injected tmux stub:
+  // that sent every test daemon's seats into the person's real herdr-core.
+  const backendSetting = new ContextPackSettingsStore().resolveOne("terminal.backend");
+  const configuredTerminalBackend = backendSetting.source === "default" ? "" : String(backendSetting.value ?? "");
   const terminalBackendMode = resolveTerminalBackendMode({
     configured: configuredTerminalBackend,
     hasExplicitTmuxTestStub: Boolean(opts?.tmuxExec || opts?.argvExec),

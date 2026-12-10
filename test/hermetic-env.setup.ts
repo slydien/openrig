@@ -26,6 +26,7 @@
 //            import-order regression). Forcing alone silently fixes and proves
 //            nothing; the assert makes it evidence. Its known-negative lives in
 //            live-daemon-guard.test.ts.
+import childProcess from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -115,6 +116,48 @@ const fixtureHome =
 // default effect again. Only the creating file registers (later files in the worker reuse the home), and only
 // a home this process made, still carrying the marker: a reused home from the environment, say a parent
 // run's, is never ours to remove.
+// Stop a worker's private herdr-core, ending its terminals first (stop would park kept ones for the next start).
+// Synchronous: it runs from exit and signal hooks. Best effort; never throws.
+function stopTestCore(socket: string): void {
+  if (!fs.existsSync(socket)) return;
+  const env = { ...process.env, HC_SESSION: "openrig-test", HC_SOCKET: socket };
+  for (const key of ["HC_SCOPE", "HC_TERMINAL_ID", "HC_TERMINAL_SOCKET"]) delete env[key];
+  const hc = (args: string[]) => childProcess.execFileSync("hc", args, { env, timeout: 5_000, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  try {
+    const listed = JSON.parse(hc(["ls", "--all", "--json"]) || "[]") as unknown;
+    const terminals = (Array.isArray(listed) ? listed : (listed as { terminals?: unknown[] }).terminals ?? []) as { address?: string }[];
+    for (const t of terminals) {
+      if (!t?.address) continue;
+      try { hc(["kill", t.address]); } catch { /* already ended */ }
+      try { hc(["rm", t.address]); } catch { /* already removed */ }
+    }
+  } catch { /* no hc, or the core is gone */ }
+  try { hc(["server", "stop"]); } catch { /* already stopped */ }
+}
+
+// End what this worker started and left running: daemons, runners, tmux and herdr-core servers a test didn't stop
+// (it failed, timed out, or the run was interrupted). They are found by the worker's own TMPDIR, a fresh mkdtemp
+// that every child inherits and nothing else carries, so nothing outside this worker's tests is touched. Linux only
+// (it reads /proc); SIGTERM, then SIGKILL for what's still there a moment later. Synchronous and best effort.
+function endLeftoverProcesses(tmp: string): void {
+  if (process.platform !== "linux") return;
+  const marker = `\0TMPDIR=${tmp}\0`;
+  const found: number[] = [];
+  let pids: string[] = [];
+  try { pids = fs.readdirSync("/proc").filter((name) => /^\d+$/.test(name)); } catch { return; }
+  for (const name of pids) {
+    const pid = Number(name);
+    if (pid === process.pid || pid === process.ppid) continue;
+    try {
+      if (`\0${fs.readFileSync(`/proc/${pid}/environ`, "latin1")}`.includes(marker)) found.push(pid);
+    } catch { /* gone, or not ours to read */ }
+  }
+  if (found.length === 0) return;
+  for (const pid of found) { try { process.kill(pid, "SIGTERM"); } catch { /* already gone */ } }
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+  for (const pid of found) { try { process.kill(pid, 0); process.kill(pid, "SIGKILL"); } catch { /* gone */ } }
+}
+
 if (createdHome) {
   const home = createdHome;
   const tmp = createdTmp;
@@ -134,6 +177,8 @@ if (createdHome) {
   };
   const remove = () => {
     if (!fs.existsSync(path.join(home, ".openrig-fixture"))) return;
+    stopTestCore(path.join(home, "hc.sock"));
+    if (tmp) endLeftoverProcesses(tmp);
     // A failed removal (busy, permissions) must not turn a signal or a clean exit into a crash.
     for (const dir of [home, `${home}-user-home`, ...(tmp ? disposable(tmp) : [])]) {
       try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* leave it: the worker is ending */ }
@@ -146,6 +191,30 @@ if (createdHome) {
 }
 process.env["OPENRIG_HOME"] = fixtureHome;
 delete process.env["RIGGED_HOME"];
+
+// herdr-core: a test never reaches the person's own core. With herdr-core the default terminal backend, a test daemon
+// that launched seats put them into the person's default core (/run/user/<uid>/herdr-core/default.sock), which keeps
+// and recovers terminals: they outlived the run as plain shells. Each worker gets a private core instead, on a socket
+// inside its fixture home, stopped when the worker ends (below). The seat's own terminal markers point at the person's
+// core, so they go. TEST_REFUSE_DEFAULT_CORE_ENV makes the product's herdr-core clients refuse the default socket
+// (assertNotDefaultCoreInTests), so a path that still resolves to it fails loudly instead of leaking.
+// The person's cores, as hc would find them from here: the default session's socket, plus whatever this shell's
+// HC_SOCKET and terminal socket name (a run started inside a seat inherits them). Recorded once per worker, before
+// the private core replaces them; a value already recorded (a nested run) is kept.
+const personCores = new Set((process.env["OPENRIG_TEST_REFUSE_DEFAULT_HC"] ?? "").split(path.delimiter).filter(Boolean));
+const runtimeDir = process.env["XDG_RUNTIME_DIR"]?.trim()
+  || (process.platform === "linux" && typeof process.getuid === "function" ? `/run/user/${process.getuid()}` : os.tmpdir());
+personCores.add(path.join(runtimeDir, "herdr-core", `${process.env["HC_SESSION"]?.trim() || "default"}.sock`));
+personCores.add(path.join(runtimeDir, "herdr-core", "default.sock"));
+for (const key of ["HC_SOCKET", "HC_TERMINAL_SOCKET"]) {
+  const value = process.env[key]?.trim();
+  if (value && !value.startsWith(fixtureHome)) personCores.add(value);
+}
+for (const key of ["HC_SCOPE", "HC_TERMINAL_ID", "HC_TERMINAL_SOCKET"]) delete process.env[key];
+const testCoreSocket = path.join(fixtureHome, "hc.sock");
+process.env["HC_SESSION"] = "openrig-test";
+process.env["HC_SOCKET"] = testCoreSocket;
+process.env["OPENRIG_TEST_REFUSE_DEFAULT_HC"] = [...personCores].join(path.delimiter);
 // Compaction packets default to the OpenRig home's run/compaction-restore. Give every test its own folder under the
 // fixture home as well (removed with it), so a test that forgets its own root can't share one and a seat's value
 // can't reach the suite. Tests that set their own root still do.

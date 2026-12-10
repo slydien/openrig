@@ -25,7 +25,17 @@ import {
 } from "herdr";
 import { discoverConnection, fetchMissionSnapshot } from "./bridge.js";
 import { closeKernelPopup, popupOpen, showKernelPopup, stepSeat } from "./kernel-popup.js";
-import { addMissingSeatPanes, ensureRigSpace, findRigSpace, missingSeats, syncRigSpaceName } from "./rig-space.js";
+import {
+  addMissingSeatPanes,
+  closeEndedSeatPanes,
+  ensureRigSpace,
+  findRigSpace,
+  loadAskedPanes,
+  missingSeats,
+  recordRigSpace,
+  saveAskedPanes,
+  syncRigSpaceName,
+} from "./rig-space.js";
 
 function findNode(node, id) {
   if (!node || typeof node !== "object") return null;
@@ -50,7 +60,9 @@ export default class OpenRigTopbar extends View {
     this.lastOpenSpaceNonce = 0;
     this.openingSpaces = new Set();
     this.renamedSpaces = new Set();
-    this.addedPanes = new Set();
+    this.addedPanes = loadAskedPanes();
+    // Seat viewer pane → when its seat was first seen gone (closeEndedSeatPanes).
+    this.endedSince = new Map();
     this.lastKernelRequestNonce = 0;
 
     if (checking()) return;
@@ -111,6 +123,8 @@ export default class OpenRigTopbar extends View {
         this.syncSignals(snap);
         if (snap.connected) {
           this.syncRigSpaces(snap, conn, cx);
+          // Never while a Space is being opened or filled: its new panes aren't recorded yet.
+          if (this.openingSpaces.size === 0) closeEndedSeatPanes(snap, conn?.machine || null, this.endedSince);
           this.maybeAutoOpenRigSpaces(snap, conn, cx);
         }
       } catch (err) {
@@ -186,13 +200,15 @@ export default class OpenRigTopbar extends View {
     for (const rig of snap.rigs || []) {
       const sp = rig && !this.openingSpaces.has(rig.id) ? findRigSpace(rig.name, machine) : null;
       if (!sp) continue;
+      recordRigSpace(rig.name, machine, sp.id);
       syncRigSpaceName(sp, rig, this.renamedSpaces);
-      if (missingSeats(sp, rig, { hideLegacyTui, added: this.addedPanes }).length === 0) continue;
+      if (missingSeats(sp, rig, { hideLegacyTui, machine, added: this.addedPanes }).length === 0) continue;
       this.openingSpaces.add(rig.id);
       cx.spawn(async (cx) => {
         try {
           await addMissingSeatPanes(sp, rig, machine, { hideLegacyTui, added: this.addedPanes });
         } finally {
+          saveAskedPanes(this.addedPanes);
           this.openingSpaces.delete(rig.id);
           cx.notify();
         }
@@ -234,6 +250,7 @@ export default class OpenRigTopbar extends View {
       try {
         await ensureRigSpace(rig, conn, { ...opts, renamed: this.renamedSpaces, addedPanes: this.addedPanes });
       } finally {
+        saveAskedPanes(this.addedPanes);
         this.openingSpaces.delete(rig.id);
         cx.notify();
       }

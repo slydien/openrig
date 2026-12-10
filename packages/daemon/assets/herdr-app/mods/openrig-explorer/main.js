@@ -84,6 +84,69 @@ async function daemonFetch(method, path, body) {
 
 const OPEN_STATES = new Set(["pending", "in-progress", "blocked"]);
 
+// Sections that reload while shown (Specs only changes when someone edits a spec), and how often at most.
+const LIVE_SECTIONS = new Set(["projects", "feed", "system"]);
+const LIVE_REFRESH_MS = 15000;
+
+// Seat lifecycle events the Feed shows, and how each reads.
+const LIFECYCLE_TYPES = [
+  "node.launched",
+  "node.startup_ready",
+  "node.startup_failed",
+  "session.stopped",
+  "session.vanished",
+  "seat.fresh_launched",
+  "seat.restart_in_place_finished",
+  "seat.handover_completed",
+  "rig.stopped",
+];
+const LIFECYCLE_LABEL = {
+  "node.launched": "started",
+  "node.startup_ready": "ready",
+  "node.startup_failed": "failed to start",
+  "session.stopped": "stopped",
+  "session.vanished": "vanished",
+  "seat.fresh_launched": "relaunched",
+  "seat.restart_in_place_finished": "restarted",
+  "seat.handover_completed": "handed over",
+  "rig.stopped": "rig stopped",
+};
+
+// The event log's times are SQLite UTC ("2026-12-09 05:56:14"); queue times are ISO. One sortable form for both.
+function isoTime(ts) {
+  const raw = String(ts || "");
+  return /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(raw) ? `${raw.replace(" ", "T")}Z` : raw;
+}
+
+// Feed entries from queue transitions and lifecycle events, newest first. `snap` names rigs and seats by id.
+function feedEntries(transitions, lifecycle, snap) {
+  const rigName = new Map((snap?.rigs || []).map((r) => [r.id, r.name]));
+  const seatById = new Map((snap?.seats || []).map((s) => [s.id, s]));
+  const out = [];
+  for (const e of transitions || []) {
+    out.push({
+      key: `tr-${e.transitionId}`,
+      at: isoTime(e.ts),
+      title: e.summary || e.bodyPreview || e.qitemId || "Queue row",
+      right: e.change || "",
+      sub: [e.actorSession, e.rig].filter(Boolean),
+    });
+  }
+  for (const e of lifecycle || []) {
+    const seat = e.sessionName || seatById.get(e.nodeId)?.sessionName || e.logicalId || "";
+    const rig = rigName.get(e.rigId) || "";
+    const what = LIFECYCLE_LABEL[e.type] || e.type;
+    out.push({
+      key: `ev-${e.seq}`,
+      at: isoTime(e.createdAt),
+      title: e.type === "rig.stopped" ? `${rig || "rig"} stopped` : `${seat || "seat"} ${what}`,
+      right: what,
+      sub: [rig].filter(Boolean),
+    });
+  }
+  return out.sort((a, b) => b.at.localeCompare(a.at));
+}
+
 // Missions with their slices, most recently active first. `holders` maps a slice to its queue row ids.
 function groupMissions(missions, slices, holders) {
   const byMission = new Map();
@@ -132,6 +195,9 @@ export default class OpenRigExplorer extends View {
     this.specDetail = null;
     this.projects = [];
     this.stream = [];
+    this.lifecycle = [];
+    this.loadedAt = 0;
+    this.loading = false;
     this.providerStatus = null;
     this.configData = null;
     this.healthData = null;
@@ -152,51 +218,80 @@ export default class OpenRigExplorer extends View {
     this.section = section;
     const conn = shared("openrig.conn");
     this.loadedKey = `${section}:${conn?.machine || "local"}:${conn?.baseUrl || ""}`;
+    // Slice details cached for one daemon only.
+    const connKey = `${conn?.machine || "local"}:${conn?.baseUrl || ""}`;
+    if (this.sliceRowsConn !== connKey) {
+      this.sliceRows = null;
+      this.sliceRowsConn = connKey;
+    }
+    this.loadedAt = Date.now();
+    this.loading = true;
     cx.spawn(async (cx) => {
-      if (section === "specs") {
-        const res = await daemonFetch("GET", "/api/specs/library");
-        if (res.ok) {
-          this.specs = Array.isArray(res.json) ? res.json : Array.isArray(res.json?.specs) ? res.json.specs : [];
-          if (!this.selectedSpecId) {
-            const firstRig = this.specs.find((s) => s.kind === "rig") || this.specs[0];
-            if (firstRig) this.selectSpec(firstRig.id, cx);
-          }
-        }
-      } else if (section === "projects") {
-        // Missions and slices recorded with `rig scope` (the daemon's slice list, which carries its missions too).
-        const res = await daemonFetch("GET", "/api/slices?filter=all");
-        if (res.ok) {
-          const slices = Array.isArray(res.json?.slices) ? res.json.slices : [];
-          // Who holds a slice: the open queue rows among its own rows. Only slices with rows need their detail.
-          const holders = {};
-          await Promise.all(
-            slices.filter((sl) => sl && sl.name && Number(sl.qitemCount || 0) > 0).map(async (sl) => {
-              const d = await daemonFetch("GET", `/api/slices/${encodeURIComponent(sl.name)}`);
-              if (d.ok && Array.isArray(d.json?.qitemIds)) holders[sl.name] = d.json.qitemIds;
-            }),
-          );
-          this.projects = groupMissions(res.json?.missions || {}, slices, holders);
-        }
-      } else if (section === "feed") {
-        // What happened to queue rows across this daemon's rigs: claims, handoffs, blocks, closes.
-        const res = await daemonFetch("GET", "/api/queue/recent-transitions?scope=instance&limit=60");
-        if (res.ok) {
-          this.stream = (Array.isArray(res.json) ? res.json : [])
-            .slice()
-            .sort((a, b) => String(b.ts || "").localeCompare(String(a.ts || "")));
-        }
-      } else if (section === "system") {
-        const [h, p, c] = await Promise.all([
-          daemonFetch("GET", "/healthz"),
-          daemonFetch("GET", "/api/provider/status"),
-          daemonFetch("GET", "/api/config"),
-        ]);
-        if (h.ok) this.healthData = h.json;
-        if (p.ok) this.providerStatus = p.json;
-        if (c.ok) this.configData = c.json;
+      try {
+        await this.fetchSection(section, cx);
+      } finally {
+        this.loading = false;
+        cx.notify();
       }
-      cx.notify();
     });
+  }
+
+  async fetchSection(section, cx) {
+    if (section === "specs") {
+      const res = await daemonFetch("GET", "/api/specs/library");
+      if (res.ok) {
+        this.specs = Array.isArray(res.json) ? res.json : Array.isArray(res.json?.specs) ? res.json.specs : [];
+        if (!this.selectedSpecId) {
+          const firstRig = this.specs.find((s) => s.kind === "rig") || this.specs[0];
+          if (firstRig) this.selectSpec(firstRig.id, cx);
+        }
+      }
+    } else if (section === "projects") {
+      // Missions and slices recorded with `rig scope` (the daemon's slice list, which carries its missions too).
+      const res = await daemonFetch("GET", "/api/slices?filter=all");
+      if (res.ok) {
+        const slices = Array.isArray(res.json?.slices) ? res.json.slices : [];
+        // Who holds a slice: the open queue rows among its own rows. Only slices with rows need their detail, and a
+        // live refresh reads it again only for a slice whose activity or row count changed since.
+        const holders = {};
+        const cache = this.sliceRows || (this.sliceRows = new Map());
+        await Promise.all(
+          slices.filter((sl) => sl && sl.name && Number(sl.qitemCount || 0) > 0).map(async (sl) => {
+            const stamp = `${sl.lastActivityAt || ""}|${sl.qitemCount}`;
+            const hit = cache.get(sl.name);
+            if (hit && hit.stamp === stamp) {
+              holders[sl.name] = hit.ids;
+              return;
+            }
+            const d = await daemonFetch("GET", `/api/slices/${encodeURIComponent(sl.name)}`);
+            if (d.ok && Array.isArray(d.json?.qitemIds)) {
+              holders[sl.name] = d.json.qitemIds;
+              cache.set(sl.name, { stamp, ids: d.json.qitemIds });
+            }
+          }),
+        );
+        this.projects = groupMissions(res.json?.missions || {}, slices, holders);
+      }
+    } else if (section === "feed") {
+      // What happened to queue rows across this daemon's rigs: claims, handoffs, blocks, closes.
+      // And seat lifecycle: started, ready, failed, stopped, relaunched (GET /api/events/recent; an older daemon
+      // without the route just gives none).
+      const [res, ev] = await Promise.all([
+        daemonFetch("GET", "/api/queue/recent-transitions?scope=instance&limit=60"),
+        daemonFetch("GET", `/api/events/recent?type=${LIFECYCLE_TYPES.join(",")}&limit=40`),
+      ]);
+      if (res.ok) this.stream = Array.isArray(res.json) ? res.json : [];
+      this.lifecycle = ev.ok && Array.isArray(ev.json?.events) ? ev.json.events : [];
+    } else if (section === "system") {
+      const [h, p, c] = await Promise.all([
+        daemonFetch("GET", "/healthz"),
+        daemonFetch("GET", "/api/provider/status"),
+        daemonFetch("GET", "/api/config"),
+      ]);
+      if (h.ok) this.healthData = h.json;
+      if (p.ok) this.providerStatus = p.json;
+      if (c.ok) this.configData = c.json;
+    }
   }
 
   selectSpec(id, cx) {
@@ -708,11 +803,9 @@ export default class OpenRigExplorer extends View {
       sub: x.detail || x.reason || "",
       urgent: true,
     }));
-    const events = this.stream.map((e) => ({
-      key: `tr-${e.transitionId}`,
-      title: e.summary || e.bodyPreview || e.qitemId || "Queue row",
-      right: e.change || "",
-      sub: [e.actorSession, e.rig, shortTime(e.ts)].filter(Boolean).join(" · "),
+    const events = feedEntries(this.stream, this.lifecycle, snap).map((e) => ({
+      ...e,
+      sub: [...e.sub, shortTime(e.at)].filter(Boolean).join(" · "),
       urgent: false,
     }));
     const items = [...urgent, ...events];
@@ -847,6 +940,10 @@ export default class OpenRigExplorer extends View {
     const conn = shared("openrig.conn");
     const wantKey = `${this.section}:${conn?.machine || "local"}:${conn?.baseUrl || ""}`;
     if (!checking() && snap.connected && this.loadedKey !== wantKey) {
+      this.loadSection(this.section, cx);
+    } else if (!checking() && snap.connected && !this.loading && LIVE_SECTIONS.has(this.section)
+      && Number(snap.fetchedAt || 0) - Number(this.loadedAt || 0) >= LIVE_REFRESH_MS) {
+      // The shown section follows the top bar's poll, at most once every LIVE_REFRESH_MS.
       this.loadSection(this.section, cx);
     }
 

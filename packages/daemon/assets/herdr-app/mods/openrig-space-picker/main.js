@@ -47,10 +47,13 @@ function statusColor(status, t) {
   }
 }
 
-// A rig's Space: the one holding a tab named after the rig, or (as before) a Space named after it. Same rule as
-// openrig-topbar/rig-space.js (mods can't import each other).
+// A rig's Space: the one the top bar recorded for the rig (shared "openrig.rigSpaces", by Space id, so renaming the
+// Space or its tab doesn't matter), else one holding a tab named after the rig, or (as before) a Space named after
+// it. Same rule as openrig-topbar/rig-space.js (mods can't import each other).
 function isRigSpace(sp, rigName, machine) {
   if (!sp || !rigName || (sp.machine || null) !== (machine || null)) return false;
+  const recorded = (shared("openrig.rigSpaces") || {})[`${machine || ""}|${rigName}`];
+  if (recorded && (spaces() || []).some((x) => x && x.id === recorded)) return recorded === sp.id;
   if ((sp.tabs || []).some((tb) => tb && tb.named && tb.name === rigName)) return true;
   return Boolean(sp.named && sp.name === rigName);
 }
