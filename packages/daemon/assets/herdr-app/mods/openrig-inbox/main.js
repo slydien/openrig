@@ -34,10 +34,55 @@ async function daemonPost(path, body) {
   return { ok: false, error: String(json?.error || json?.message || text || `HTTP ${resp.status}`).trim() };
 }
 
-// A rig's Space: the one holding a tab named after the rig, or (as before) a Space named after it. Same rule as
-// openrig-topbar/rig-space.js (mods can't import each other).
+// The person, as the app can honestly name them: the daemon's own unattributed-person actor (the web UI records the
+// same). The app has no seat identity, so the daemon records it as claimed, never as proven.
+const PERSON = "human@host";
+
+// What blocks a row such that the person's words resolve it (the daemon's resolve verb): a person's address or a typed
+// gate. Registered person addresses outside these shapes aren't known here; the daemon refuses resolve on those.
+const PERSON_ADDRESS = /^(human(?:-[A-Za-z0-9._-]+)?@(kernel|host)|[A-Za-z0-9._:-]+@external)$/;
+const TYPED_GATE = /^(external|fold|auth):\S/;
+const SEAT_ADDRESS = /^[^@\s]+@[^@\s]+$/;
+
+// How a typed reply reaches someone. `row` is the item's queue row from the top bar's snapshot (it carries blockedOn;
+// Mission Control view rows don't). In order:
+// - the item offers an answer (attention item with answer.verb "answer"): the daemon's answer verb, words as decision;
+// - the row is parked on the person or a typed gate: resolve, words as decision (it goes back to the seat);
+// - otherwise the words go to the seat that asked, as a message from the person (transport send), and are also kept
+//   on the row as an audit note (annotate). Without a seat to send to there's no reply to send: null.
+// Returns { action, send } (either may be null) or null.
+export function replyPlan(item, text, row) {
+  const qitemId = item?.qitemId || (String(item?.id || "").startsWith("qitem-") ? item.id : null)
+    || (Array.isArray(item?.about) ? item.about[0] : null);
+  if (!qitemId || !text) return null;
+  const actorSession = item?.answer?.actorSession || PERSON;
+  if (item?.answer?.verb === "answer") return { action: { verb: "answer", qitemId, actorSession, decision: text }, send: null };
+  const blockedOn = String(row?.blockedOn || item?.blockedOn || "");
+  if (item?.answer?.verb === "resolve"
+    || ((row?.state || item?.state) === "blocked" && (PERSON_ADDRESS.test(blockedOn) || TYPED_GATE.test(blockedOn)))) {
+    return { action: { verb: "resolve", qitemId, actorSession, decision: text }, send: null };
+  }
+  const seat = String(item?.seat || row?.sourceSession || "");
+  if (!SEAT_ADDRESS.test(seat) || PERSON_ADDRESS.test(seat)) return null;
+  return {
+    action: { verb: "annotate", qitemId, actorSession, annotation: text },
+    send: { session: seat, text: `Reply from the person on ${qitemId}: ${text}`, actorSession: PERSON },
+  };
+}
+
+// The approve/deny action for an item that offers one-tap approval, else null.
+export function approveAction(item, decision) {
+  if (item?.answer?.verb !== "approve" || !item.id) return null;
+  return { verb: decision === "allow" ? "approve" : "deny", qitemId: item.id, actorSession: item.answer.actorSession || PERSON };
+}
+
+// A rig's Space: the one the top bar recorded for the rig (shared "openrig.rigSpaces", by Space id, so renaming the
+// Space or its tab doesn't matter), else one holding a tab named after the rig, or (as before) a Space named after
+// it. Same rule as openrig-topbar/rig-space.js (mods can't import each other).
 function isRigSpace(sp, rigName, machine) {
   if (!sp || !rigName || (sp.machine || null) !== (machine || null)) return false;
+  const recorded = (shared("openrig.rigSpaces") || {})[`${machine || ""}|${rigName}`];
+  if (recorded && (spaces() || []).some((x) => x && x.id === recorded)) return recorded === sp.id;
   if ((sp.tabs || []).some((tb) => tb && tb.named && tb.name === rigName)) return true;
   return Boolean(sp.named && sp.name === rigName);
 }
@@ -117,16 +162,16 @@ export default class OpenRigInbox extends View {
     });
   }
 
+  // Approve or Deny an item the daemon offers one-tap approval on (an attention item with answer.verb "approve",
+  // a runner's permission ask among them): the Mission Control approve/deny verb, as the web Feed sends it.
   decidePermission(item, decision, cx) {
-    const askId = item.askId || item.id;
-    if (!askId || this.busyId) return;
-    this.busyId = askId;
+    const action = approveAction(item, decision);
+    if (!action || this.busyId) return;
+    this.busyId = item.id;
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const res = await daemonPost(`/api/activity/permission-requests/${encodeURIComponent(askId)}/decide`, {
-          decision,
-        });
+        const res = await daemonPost("/api/mission-control/action", action);
         if (!res.ok) notify({ title: "Decision failed", body: res.error || "Unknown error", level: "error" });
         else setShared("openrig.refresh", Date.now());
       } finally {
@@ -144,12 +189,20 @@ export default class OpenRigInbox extends View {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const res = await daemonPost("/api/mission-control/action", {
-          action: "reply",
-          itemId: item.id || item.qitemId,
-          seat: item.seat || item.sender,
-          message: body,
-        });
+        const qid = item.qitemId || item.id;
+        const row = ((shared("openrig.state") || {}).queue || []).find((q) => q && q.qitemId === qid) || null;
+        const plan = replyPlan(item, body, row);
+        if (!plan) {
+          notify({ title: "Reply not sent", body: "This item has no queue row or asking seat to reply to.", level: "error" });
+          return;
+        }
+        // The message to the seat first: it's what reaches someone. The audit note after it is only a record.
+        let res = plan.send ? await daemonPost("/api/transport/send", plan.send) : { ok: true };
+        if (res.ok && plan.action) {
+          const recorded = await daemonPost("/api/mission-control/action", plan.action);
+          if (!plan.send) res = recorded;
+          else if (!recorded.ok) notify({ title: "Reply sent, note not recorded", body: recorded.error || "Unknown error", level: "warning" });
+        }
         if (!res.ok) notify({ title: "Reply failed", body: res.error || "Unknown error", level: "error" });
         else {
           this.replyInput.set_value("");
@@ -202,7 +255,7 @@ export default class OpenRigInbox extends View {
         items.map((item, idx) => {
           const id = String(item.id || item.askId || item.qitemId || idx);
           const isTerminalPerm = item.kind === "terminal_permission";
-          const isPermission = isTerminalPerm || item.kind === "permission" || Boolean(item.askId);
+          const isPermission = isTerminalPerm || Boolean(approveAction(item, "allow"));
           const seatName = item.seat || item.sender || "";
           const seatObj = seatByName.get(seatName);
           const isSelected = idx === activeIdx;

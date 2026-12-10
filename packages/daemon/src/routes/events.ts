@@ -16,6 +16,26 @@ function getEventBus(c: { get: (key: string) => unknown }): EventBus {
   return c.get("eventBus" as never) as EventBus;
 }
 
+const RECENT_DEFAULT = 50;
+const RECENT_MAX = 200;
+const RECENT_MAX_TYPES = 32;
+
+// GET /recent?type=a&type=b (or type=a,b)&limit=n&rigId=r: the newest stored events of the named types, newest first,
+// as one JSON answer. For pollers (the Herdr app's Feed) that can't hold the SSE stream below open. Types are required,
+// so a reader asks for what it shows and the per-send diagnostics stay out.
+eventsRoute.get("/recent", (c) => {
+  const types = [...new Set((c.req.queries("type") ?? []).flatMap((t) => t.split(",")).map((t) => t.trim()).filter(Boolean))];
+  const omitted = types.filter((t) => OMITTED_TYPES.includes(t));
+  if (omitted.length) return c.json({ error: "type_omitted", message: `not listed here (per-send diagnostics): ${omitted.join(", ")}` }, 400);
+  if (types.length === 0) return c.json({ error: "type_required", message: "name at least one event type: ?type=node.launched" }, 400);
+  if (types.length > RECENT_MAX_TYPES) return c.json({ error: "too_many_types", message: `at most ${RECENT_MAX_TYPES} types` }, 400);
+  const raw = c.req.query("limit");
+  const limit = raw === undefined ? RECENT_DEFAULT : /^\d+$/.test(raw) ? Math.min(Number(raw), RECENT_MAX) : NaN;
+  if (Number.isNaN(limit) || limit < 1) return c.json({ error: "limit_invalid", message: `limit is 1..${RECENT_MAX}` }, 400);
+  const rigId = c.req.query("rigId") || undefined;
+  return c.json({ events: getEventBus(c).recentOfTypes(types, limit, rigId) });
+});
+
 eventsRoute.get("/", (c) => {
   const rigId = c.req.query("rigId"); // Optional — omit for global stream
   // `?replay=<n>` asks for the newest n events (0: none); `all`, no `replay` or any other value, the whole log, as before

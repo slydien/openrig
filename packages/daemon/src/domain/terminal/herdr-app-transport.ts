@@ -14,6 +14,7 @@
 //               request may still be applied later (captures 41, 42): callers reconcile from `ls` and
 //               labels, and never retry blindly;
 //   unavailable the socket could not be reached, so the request was never sent.
+import { assertNotDefaultCoreInTests, resolveHerdrCoreSocket } from "../../adapters/herdr-core-rpc.js";
 import { execFile } from "node:child_process";
 import net from "node:net";
 import { homedir } from "node:os";
@@ -119,6 +120,11 @@ export function describeCore(hc: HcRunner): string {
 export function createHcRunner(opts: { bin?: string; session?: string; socket?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number } = {}): HcRunner {
   const env = hcEnv(opts);
   const run: HcRunner = (args) => new Promise<HcResult>((resolve) => {
+    // A test process never reaches the person's own core (see assertNotDefaultCoreInTests).
+    try { assertNotDefaultCoreInTests(resolveHerdrCoreSocket(env).socketPath); } catch (err) {
+      resolve({ exit: -1, json: null, stdout: "", error: { kind: "refused", message: (err as Error).message } });
+      return;
+    }
     execFile(opts.bin ?? "hc", args, { env, timeout: opts.timeoutMs ?? 30_000, maxBuffer: 16 * 1024 * 1024, encoding: "utf8" }, (err, stdout, stderr) => {
       const exit = err ? (typeof (err as { code?: unknown }).code === "number" ? (err as { code: number }).code : -1) : 0;
       const parse = (text: string) => { try { return JSON.parse(text.trim()); } catch { return null; } };

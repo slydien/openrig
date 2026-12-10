@@ -386,6 +386,8 @@ exec tmux -S ${shellQuote(tmuxSocketPath)} "$@"
   // This scaffold owns a private tmux socket and scenario tests assert against it directly
   // via `tmux -S scaffold.tmuxSocketPath`; default the scaffold to tmux unless overridden.
   env.OPENRIG_TERMINAL_BACKEND = baseEnv.OPENRIG_TERMINAL_BACKEND || "tmux";
+  // A child env built from scratch must keep HC_SOCKET, HC_SESSION and OPENRIG_TEST_REFUSE_DEFAULT_HC (and TMPDIR)
+  // from the test setup: without them `hc` and herdr-core-rpc fall back to the person's own core and no guard applies.
   env.PATH = [tmuxWrapperDir, runtimeStubDir, originalPath].filter(Boolean).join(delimiter);
   // Forced-local: never resolve/attach the shared fleet kernel.
   env.OPENRIG_NO_KERNEL = "1";
