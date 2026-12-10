@@ -373,6 +373,15 @@ export class HerdrCoreAdapter extends TmuxAdapter implements SeatTerminalBackend
       });
       this.indexTerminal(created);
       this.seatEnv.set(seat, new Map(Object.entries(mergedEnv)));
+      // As the tmux adapter does: a terminal created under the seat's lifecycle lease is that operation's own, so a
+      // runtime switch can later prove the staging terminal it exchanges is the one it made.
+      const nodeId = mergedEnv["OPENRIG_NODE_ID"];
+      if (this.deliveryGuard && nodeId && this.deliveryGuard.ownsLifecycle(nodeId)) {
+        try {
+          this.deliveryGuard.noteFreshLifecyclePane(nodeId, created.address);
+          this.freshManaged.set(seat, { nodeId, pane: created.address });
+        } catch { /* no fresh-terminal proof: a later exchange is refused */ }
+      }
       return { ok: true };
     } catch (err) {
       const code = err instanceof HerdrCoreRpcError ? err.kind : "create_session_failed";
@@ -816,6 +825,148 @@ export class HerdrCoreAdapter extends TmuxAdapter implements SeatTerminalBackend
 
   override async cancelPaneMode(_target: string): Promise<TmuxResult> {
     return { ok: true };
+  }
+
+  /** A seat is one herdr-core terminal: one window when it's live. */
+  override async listSessionWindows(name: string): Promise<TmuxWindow[]> {
+    return this.listWindows(name);
+  }
+
+  /** The live, daemon-owned terminal a seat or staging name labels now, read fresh from herdr-core (null: none). */
+  private async liveTerminalNamed(name: string): Promise<HerdrCoreTerminal | null> {
+    const list = await this.refreshManagedTerminals();
+    return list.find((t) => t.state === "live" && t.labels?.["openrig.seat"] === name) ?? null;
+  }
+
+  /** The labels that name a seat's session rather than its process: what a tmux session keeps when panes swap. */
+  private static sessionLabels(term: HerdrCoreTerminal): Record<string, string> {
+    return Object.fromEntries(Object.entries(term.labels ?? {})
+      .filter(([key]) => key.startsWith("openrig.") && key !== "openrig.daemon" && key !== "openrig.role"));
+  }
+
+  /** `to`'s session labels, plus a removal (`key=""`) for each of `from`'s that `to` lacks. */
+  private static relabel(from: Record<string, string>, to: Record<string, string>): Record<string, string> {
+    const out: Record<string, string> = { ...to };
+    for (const key of Object.keys(from)) if (!(key in to)) out[key] = "";
+    return out;
+  }
+
+  private async setLabels(address: string, labels: Record<string, string>): Promise<void> {
+    const res = await this.rpc.call<HerdrCoreTerminal>("terminal.label", { terminal: address, labels });
+    const cached = this.terminalCache.get(address);
+    if (res && typeof res === "object" && "address" in res && res.labels) this.terminalCache.set(address, res);
+    else if (cached) {
+      for (const [key, value] of Object.entries(labels)) {
+        if (value === "") delete cached.labels[key];
+        else cached.labels[key] = value;
+      }
+    }
+  }
+
+  /**
+   * Runtime switch on herdr-core: a seat is the terminal its labels name, so the exchange swaps the two terminals'
+   * session labels (seat name, generation, runtime, options). The seat's name then labels the staged successor and the
+   * staging name labels the predecessor, as tmux's swap-pane leaves them. herdr-core has no conditional relabel, so both
+   * terminals are read just before and the first relabel is undone if the second fails. The same call with the panes
+   * reversed undoes an exchange. Needs the seat's lifecycle lease and the staging terminal this lease created.
+   */
+  override async swapRuntimeSwitchPanes(input: { nodeId: string; stagingSession: string; canonicalSession: string; canonicalPane: string; stagedPane: string;
+    allowOtherCanonicalPanes?: true; restoreClaudeFork?: true }): Promise<TmuxResult> {
+    try {
+      const created = this.freshManaged.get(input.stagingSession);
+      if (this.deliveryGuard?.maybeTarget(input.stagingSession)) throw new Error("The staging session is now another seat's; nothing was exchanged.");
+      if (this.deliveryGuard && (!this.deliveryGuard.ownsLifecycle(input.nodeId) || created?.nodeId !== input.nodeId || created.pane !== input.stagedPane)) {
+        throw new Error("A runtime switch exchange requires the seat's lifecycle lease and its own staging terminal.");
+      }
+      const seat = await this.liveTerminalNamed(input.canonicalSession);
+      const staged = await this.liveTerminalNamed(input.stagingSession);
+      const nodeOf = (term: HerdrCoreTerminal) => term.labels?.["openrig.node_id"];
+      if (!seat || !staged || seat.address !== input.canonicalPane || staged.address !== input.stagedPane
+        || (nodeOf(seat) && nodeOf(seat) !== input.nodeId) || (nodeOf(staged) && nodeOf(staged) !== input.nodeId)) {
+        throw new Error("The seat's or the staging session's terminal changed; nothing was exchanged.");
+      }
+      const seatLabels = HerdrCoreAdapter.sessionLabels(seat);
+      const stagedLabels = HerdrCoreAdapter.sessionLabels(staged);
+      this.deliveryGuard?.checkInput(input.nodeId);
+      // The seat's terminal gives up its name first: for a moment no terminal holds the seat, never two.
+      await this.setLabels(seat.address, HerdrCoreAdapter.relabel(seatLabels, stagedLabels));
+      /** Which name a terminal carries now, read fresh (null: unreadable). A relabel that timed out may still have landed. */
+      const nameOf = async (address: string): Promise<string | null | undefined> => {
+        try {
+          const term = await this.rpc.call<HerdrCoreTerminal>("terminal.get", { terminal: address });
+          if (term?.state !== "live") return undefined;
+          this.terminalCache.set(address, term);
+          return term.labels?.["openrig.seat"];
+        } catch { return null; }
+      };
+      try {
+        await this.setLabels(staged.address, HerdrCoreAdapter.relabel(stagedLabels, seatLabels));
+      } catch (error) {
+        // Undo only when the staged terminal positively doesn't carry the seat's name: if the failed request landed
+        // anyway, the exchange happened, and undoing it would leave two terminals holding the seat.
+        const stagedName = await nameOf(staged.address);
+        if (stagedName === null) {
+          throw new Error(`The exchange stopped halfway (${(error as Error).message}) and the staged terminal ${staged.address} couldn't be read `
+            + `to tell whether it took the seat's name; nothing more was changed. Terminal ${seat.address} is labelled ${input.stagingSession}.`);
+        }
+        if (stagedName !== input.canonicalSession) {
+          try { await this.setLabels(seat.address, HerdrCoreAdapter.relabel(stagedLabels, seatLabels)); }
+          catch (undo) {
+            if (await nameOf(seat.address) !== input.canonicalSession) {
+              throw new Error(`The exchange stopped halfway (${(error as Error).message}) and couldn't be undone (${(undo as Error).message}): `
+                + `terminal ${seat.address} is labelled ${input.stagingSession} and no terminal holds ${input.canonicalSession}.`);
+            }
+          }
+          throw new Error(`The staged terminal couldn't be relabelled (${(error as Error).message}); nothing was exchanged.`);
+        }
+        // The relabel landed despite the error: carry on as an exchange.
+      }
+      this.seatToAddress.set(input.canonicalSession, staged.address);
+      this.seatToAddress.set(input.stagingSession, seat.address);
+      // The staging session now holds the other terminal; its retirement (or a rollback) addresses that one.
+      this.freshManaged.set(input.stagingSession, { nodeId: input.nodeId, pane: input.canonicalPane });
+      this.onTerminalRebound?.(input.canonicalSession, seat.address, staged.address);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, code: "runtime_switch_target_changed", message: (error as Error).message };
+    }
+  }
+
+  /** Recovery only: take back custody of a staging terminal a durable runtime-switch record names, after a restart. Its
+   *  address, the seat it was made for and its generation (all labels, so they survive a daemon restart) must match. */
+  override async adoptRuntimeSwitchStaging(input: { nodeId: string; stagingSession: string; pane: string; generations: string[] }): Promise<TmuxResult> {
+    try {
+      if (this.deliveryGuard && !this.deliveryGuard.ownsLifecycle(input.nodeId)) throw new Error("Runtime switch recovery requires the seat's lifecycle lease.");
+      if (this.deliveryGuard?.maybeTarget(input.stagingSession)) throw new Error("The staging session is now another seat's; nothing was touched.");
+      const staged = await this.liveTerminalNamed(input.stagingSession);
+      const generation = staged?.labels?.["openrig.generation"];
+      if (!staged || staged.address !== input.pane || staged.labels?.["openrig.node_id"] !== input.nodeId
+        || !generation || !input.generations.includes(generation)) {
+        throw new Error("The staging session's identity changed; nothing was touched.");
+      }
+      this.freshManaged.set(input.stagingSession, { nodeId: input.nodeId, pane: input.pane });
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, code: "runtime_switch_target_changed", message: (error as Error).message };
+    }
+  }
+
+  /** After a committed runtime switch: the seat's terminal is labelled with the successor's runtime and generation, and
+   *  its mirrored environment carries them for a later respawn. */
+  override async setRuntimeSwitchEnvironment(session: string, runtime: string, generation: string): Promise<TmuxResult> {
+    const seat = cleanTarget(session);
+    const addr = await this.resolveTerminalAddress(seat);
+    if (!addr) return { ok: false, code: "session_not_found", message: `No live herdr-core terminal for ${session}` };
+    try {
+      await this.setLabels(addr, { "openrig.runtime": runtime, "openrig.generation": generation });
+      let map = this.seatEnv.get(seat);
+      if (!map) { map = new Map(); this.seatEnv.set(seat, map); }
+      map.set("OPENRIG_RUNTIME", runtime);
+      map.set("OPENRIG_OCCUPANT_GENERATION", generation);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, code: "label_failed", message: (err as Error).message };
+    }
   }
 
   /** Build the native `hc attach` command for CLI/recovery surfaces. */
