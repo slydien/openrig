@@ -897,6 +897,12 @@ export class SeatRuntimeSwitchService {
     const probe = await tmux.probeSession(stagingSession).catch(() => ({ state: "unknown" as const }));
     if (probe.state === "absent") return { ok: true };
     if (probe.state !== "present") return { ok: false, message: "the staging session's presence couldn't be established" };
+    if (tmux.backendKind === "herdr-core") {
+      // A herdr-core terminal has no pane to hold: ending its program and removing it is the retirement.
+      const removed = await tmux.killSession(stagingSession);
+      if (!removed.ok && removed.code !== "session_not_found") return { ok: false, message: removed.message ?? "the staging terminal couldn't be removed" };
+      return { ok: true };
+    }
     const terminated = await terminatePaneInPlace(tmux, stagingSession, { pollMs: 100, timeoutMs: 3000, sleep: this.sleep }, label, stagingSession, { runtime });
     if (!terminated.ok) return { ok: false, message: terminated.message };
     const removed = await tmux.killSession(stagingSession);
