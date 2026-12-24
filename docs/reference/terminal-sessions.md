@@ -255,6 +255,25 @@ timed out, OpenRig closes nothing: the result says `rex_outcome_unknown`, or
 adds a note when other pages opened, and names the session to check in Rex
 before retrying. `rig terminal status` gives Rex about a second to answer.
 
+### Seats that run in Rex
+
+The views above show seats that run somewhere else. With `terminal.backend` set to `rex` (or
+`OPENRIG_TERMINAL_BACKEND=rex`), the seats themselves run in Rex, with no tmux underneath: one Rex session per rig, named
+after it, and one tab per seat. The setting is for the whole daemon and is read when it starts. Stop every rig before you
+change it, because a daemon doesn't see seats that run in another backend.
+
+OpenRig uses the Rex server that `REX_SERVER` names, else `$REX_RUNTIME_DIR/server.sock`, else Rex's default one, and starts
+that server if it isn't running. Seats need macOS or Linux.
+
+- Closing a seat's tab ends the agent in it. The seat then reads as stopped.
+- After a Rex server restart, Rex shows the old tabs with a plain shell in them. OpenRig reads those seats as stopped and
+  closes such a tab when it starts the seat again, unless something is running in it.
+- A seat's environment holds tokens, and Rex saves what it is given to disk. OpenRig hands it to the seat's shell directly
+  instead, so Rex never has it.
+
+Not available with this backend yet: replacing a seat's agent in place (`rig seat handover`, `rig seat set-runtime`, an
+in-place restart), which is refused before anything is stopped; `process_limits`; and `rig terminal open`.
+
 ## herdr-app
 
 `--provider herdr-app` opens the view in the herdr-app window you run it in. Inside a herdr-app terminal, plain `rig terminal open <view>` does the same when that window is answering (finding the socket file is how OpenRig guesses you are in a herdr-app window, and whether the window is reachable is checked by asking it). `--window` always asks for a new desktop window. See [OpenRig views in herdr-app](herdr-app.md).

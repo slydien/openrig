@@ -178,7 +178,7 @@ export interface RiggedConfig {
   // twin. Consumed by the daemon NodeLauncher; the CLI carries it for the
   // `rig config get/set terminal.status_bar` surface + twin parity.
   terminal: {
-    backend: "herdr-core" | "tmux";
+    backend: "herdr-core" | "rex" | "tmux";
     statusBar: boolean;
     /** Applied at daemon startup; a live previous server is retained until drained. */
     tmuxServer: "inherit" | "isolated";
@@ -1200,8 +1200,8 @@ const KEY_CONSTRAINTS: Partial<Record<ValidKey, (raw: string, coerced: string | 
   "transport.retry_cap_ms": retryInteger(120_000),
   "transport.retry_attempts": retryInteger(20),
   "terminal.backend": (raw) => {
-    if (raw !== "herdr-core" && raw !== "tmux") {
-      throw new Error(`Invalid value for terminal.backend: must be "herdr-core" or "tmux", got "${raw}"`);
+    if (raw !== "herdr-core" && raw !== "rex" && raw !== "tmux") {
+      throw new Error(`Invalid value for terminal.backend: must be "herdr-core", "rex" or "tmux", got "${raw}"`);
     }
   },
   "terminal.tmux_server": (raw) => {
@@ -1698,7 +1698,7 @@ export class ConfigStore {
         },
       },
       terminal: {
-        backend: v("terminal.backend") as "herdr-core" | "tmux",
+        backend: v("terminal.backend") as "herdr-core" | "rex" | "tmux",
         statusBar: v("terminal.status_bar") as boolean,
         tmuxServer: v("terminal.tmux_server") as "inherit" | "isolated",
         historyLimit: v("terminal.history_limit") as number,

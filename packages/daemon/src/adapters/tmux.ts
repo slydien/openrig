@@ -6,6 +6,7 @@ import { basename as pathBaseName, join as pathJoin, isAbsolute as pathIsAbsolut
 import { getDefaultOpenRigPath } from "../openrig-compat.js";
 import { randomUUID } from "node:crypto";
 import type { ComposerSnapshot } from "../domain/composer-prompts.js";
+import type { TerminalBackendKind } from "../domain/terminal-backend.js";
 import type { TerminalServerObservation } from "../domain/terminal-server-reachability.js";
 import { inspectComposerInput } from "../domain/session-transport.js";
 import { parentSessionEnvKeys, removeParentSessionEnv } from "../domain/parent-session-env.js";
@@ -1781,7 +1782,10 @@ export class TmuxAdapter {
     serverArgs: readonly string[] = [],
   ) { this.serverArgs = [...serverArgs]; }
 
-  readonly backendKind: "herdr-core" | "tmux" = "tmux";
+  readonly backendKind: TerminalBackendKind = "tmux";
+  /** Set by a backend that can't replace a seat's agent inside its terminal: why, for a caller to refuse with before it
+   *  stops the agent it would then be unable to replace. */
+  readonly inPlaceReplacementRefusal?: string = undefined;
 
   protected readonly serverArgs: readonly string[];
 

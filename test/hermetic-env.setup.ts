@@ -215,6 +215,17 @@ const testCoreSocket = path.join(fixtureHome, "hc.sock");
 process.env["HC_SESSION"] = "openrig-test";
 process.env["HC_SOCKET"] = testCoreSocket;
 process.env["OPENRIG_TEST_REFUSE_DEFAULT_HC"] = [...personCores].join(path.delimiter);
+
+// Rex: the same for the person's Rex server. No test server is started here; one that needs it runs its own on this
+// socket. REX_SERVER in a shell opened in Rex names the person's server, so it's refused too.
+const personRex = new Set((process.env["OPENRIG_TEST_REFUSE_DEFAULT_REX"] ?? "").split(path.delimiter).filter(Boolean));
+personRex.add(path.join(runtimeDir, "rex", "server.sock"));
+if (process.env["REX_RUNTIME_DIR"]) personRex.add(path.join(process.env["REX_RUNTIME_DIR"], "server.sock"));
+const shellRex = process.env["REX_SERVER"]?.trim().replace(/^unix:\/\//, "");
+if (shellRex && path.isAbsolute(shellRex) && !shellRex.startsWith(fixtureHome)) personRex.add(shellRex);
+for (const key of ["REX_BLOCK", "REX_SESSION", "REX_RUNTIME_DIR"]) delete process.env[key];
+process.env["REX_SERVER"] = path.join(fixtureHome, "rex.sock");
+process.env["OPENRIG_TEST_REFUSE_DEFAULT_REX"] = [...personRex].join(path.delimiter);
 // Compaction packets default to the OpenRig home's run/compaction-restore. Give every test its own folder under the
 // fixture home as well (removed with it), so a test that forgets its own root can't share one and a seat's value
 // can't reach the suite. Tests that set their own root still do.

@@ -561,7 +561,7 @@ describe("the daemon's assignment plan", () => {
 describe("GET /api/provider/assignment-plan", () => {
   // A stand-in tmux that records each call and does nothing: the real restart plan and dry run run, never a live server.
   let tmuxCalls: string[] = [];
-  const fakeTmux = () => new Proxy({}, { get: (_t, key) => key === "then" || key === "deliveryGuard" ? undefined
+  const fakeTmux = () => new Proxy({}, { get: (_t, key) => key === "then" || key === "deliveryGuard" || key === "inPlaceReplacementRefusal" ? undefined
     : (..._args: unknown[]) => { tmuxCalls.push(String(key));
       return Promise.resolve(key === "listPanes" ? [{ id: "%0" }] : key === "listWindows" ? [{ id: "@0" }] : []); } });
 

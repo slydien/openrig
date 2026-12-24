@@ -1,6 +1,6 @@
 // Formal terminal-backend seam separating OpenRig's domain services from a specific
-// PTY multiplexer (`herdr-core` vs `tmux` / `psmux`).
-// Both HerdrCoreAdapter and TmuxAdapter satisfy this contract.
+// PTY multiplexer (`herdr-core`, `rex`, or `tmux` / `psmux`).
+// HerdrCoreAdapter, RexSeatAdapter and TmuxAdapter satisfy this contract.
 
 import type {
   PaneCapture,
@@ -11,7 +11,7 @@ import type {
   TmuxShellCommandOptions,
 } from "../adapters/tmux.js";
 
-export type TerminalBackendKind = "herdr-core" | "tmux";
+export type TerminalBackendKind = "herdr-core" | "rex" | "tmux";
 
 /** Native OSC 7501 agent status reported by herdr-core (or null when unavailable). */
 export interface SeatAgentStatus {
@@ -27,7 +27,7 @@ export interface SeatAgentStatus {
 /**
  * Resolve which PTY backend owns managed seats.
  * Precedence:
- *   1. `OPENRIG_TERMINAL_BACKEND` env var (`"herdr-core"` | `"tmux"`)
+ *   1. `OPENRIG_TERMINAL_BACKEND` env var (`"herdr-core"` | `"rex"` | `"tmux"`)
  *   2. Persisted user setting `terminal.backend`
  *   3. Default: `"herdr-core"` (unless `hasExplicitTmuxTestStub` is true)
  */
@@ -37,11 +37,11 @@ export function resolveTerminalBackendMode(opts: {
   hasExplicitTmuxTestStub?: boolean;
 } = {}): TerminalBackendKind {
   const envRaw = (opts.env ?? process.env)["OPENRIG_TERMINAL_BACKEND"]?.trim().toLowerCase();
-  if (envRaw === "tmux") return "tmux";
+  if (envRaw === "tmux" || envRaw === "rex") return envRaw;
   if (envRaw === "herdr-core" || envRaw === "hc") return "herdr-core";
 
   const cfgRaw = opts.configured?.trim().toLowerCase();
-  if (cfgRaw === "tmux") return "tmux";
+  if (cfgRaw === "tmux" || cfgRaw === "rex") return cfgRaw;
   if (cfgRaw === "herdr-core" || cfgRaw === "hc") return "herdr-core";
 
   if (opts.hasExplicitTmuxTestStub) return "tmux";

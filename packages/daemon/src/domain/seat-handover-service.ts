@@ -1101,6 +1101,9 @@ export class SeatHandoverService {
     recordPrompt: (token: string) => void;
     corePluginDir: string | undefined;
   }): Promise<SeatHandoverResult> {
+    // Said before a fork is launched that could never take the seat's place.
+    const unsupported = this.tmuxAdapter.inPlaceReplacementRefusal;
+    if (unsupported) return { ok: false, code: "successor_create_failed", message: unsupported, guidance: "The current conversation and seat binding were kept." };
     const { node, latestSession, launchRequest } = input;
     const canonicalSession = latestSession.session_name;
     const generation = launchRequest.occupantGeneration;
