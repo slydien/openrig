@@ -75,6 +75,9 @@ export function rexServerEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv 
   return clean;
 }
 
+const REX_NEEDED = "OpenRig runs its agents in Rex: get it at https://www.superlogical.com/rex/docs, or choose another terminal backend with "
+  + "`rig config set terminal.backend herdr-core` (or tmux) and restart the daemon.";
+
 interface Pending { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }
 interface Connection { socket: WsClient; instanceId: string }
 
@@ -102,10 +105,10 @@ export class RexRpcClient implements RexRpc {
     try { await this.connection(); return; }
     catch (err) { if (!(err instanceof RexRpcError) || err.kind !== "unavailable") throw err; }
     const bin = resolveRexBinary(this.env);
-    if (!bin) throw new RexRpcError("unavailable", "Rex isn't installed on this machine (no `rex` on the daemon's PATH)");
+    if (!bin) throw new RexRpcError("unavailable", `Rex isn't installed on this machine (no \`rex\` on the daemon's PATH). ${REX_NEEDED}`);
     await new Promise<void>((resolve, reject) => {
       execFile(bin, ["-S", `unix://${this.socketPath}`, "server", "start"], { env: rexServerEnvironment(this.env), timeout: 15_000, encoding: "utf8" },
-        (err, _stdout, stderr) => err ? reject(new RexRpcError("unavailable", `Rex didn't start: ${(stderr || err.message).trim()}`)) : resolve());
+        (err, _stdout, stderr) => err ? reject(new RexRpcError("unavailable", `Rex didn't start: ${(stderr || err.message).trim()}. ${REX_NEEDED}`)) : resolve());
     });
     await this.connection();
   }

@@ -18,8 +18,8 @@ import { resolveTerminalBackendMode } from "../src/domain/terminal-backend.js";
 import { FakeHerdrCoreRpc } from "./helpers/fake-herdr-core-rpc.js";
 
 describe("HerdrCoreAdapter & SeatTerminalBackend", () => {
-  it("resolves terminal backend preference cleanly with herdr-core default and tmux opt-in", () => {
-    expect(resolveTerminalBackendMode({ env: {} })).toBe("herdr-core");
+  it("resolves terminal backend preference cleanly, and keeps seats that are already in herdr-core there", () => {
+    expect(resolveTerminalBackendMode({ env: {}, inUse: "herdr-core" })).toBe("herdr-core");
     expect(resolveTerminalBackendMode({ env: { OPENRIG_TERMINAL_BACKEND: "tmux" } })).toBe("tmux");
     expect(resolveTerminalBackendMode({ env: { OPENRIG_TERMINAL_BACKEND: "hc" } })).toBe("herdr-core");
     expect(resolveTerminalBackendMode({ env: {}, configured: "tmux" })).toBe("tmux");

@@ -19,6 +19,7 @@ import { readFileSync, writeFileSync, mkdirSync, unlinkSync, existsSync, lstatSy
 import { randomUUID } from "node:crypto";
 import * as path from "node:path";
 import * as os from "node:os";
+import { DEFAULT_TERMINAL_BACKEND } from "../terminal-backend.js";
 import { DEFAULT_QUEUE_WAIT_MAX_SECONDS, QUEUE_WAIT_MAX_SECONDS_KEY, validateQueueWaitCeiling } from "../../queue-wait-settings.js";
 import { isIP } from "node:net";
 
@@ -914,7 +915,7 @@ function getDefaultValue(key: SettingsValidKey, workspaceRoot: string): string |
     // OPR.0.4.6.02 S1 — inner-tmux status bar OFF at launch by default
     // (herdr's pane label already carries identity; the inner tmux status
     // is redundant chrome). Operator flip is future-launches-only.
-    case "terminal.backend": return "herdr-core";
+    case "terminal.backend": return DEFAULT_TERMINAL_BACKEND;
     case "terminal.status_bar": return false;
     case "terminal.tmux_server": return "inherit";
     case "terminal.history_limit": return 10000;

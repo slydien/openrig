@@ -121,7 +121,7 @@ system-clipboard copy works immediately (it's server-wide).
 
 ## Native herdr-core seat backend & Mission Control layout (`openrig`)
 
-OpenRig defaults to **`herdr-core` (`hc`)** as its seat PTY backend (`terminal.backend = "herdr-core"`, opt-in fallback `terminal.backend = "tmux"` or `OPENRIG_TERMINAL_BACKEND=tmux`):
+With `terminal.backend = "herdr-core"`, seats run in **`herdr-core` (`hc`)**. The default is `rex`; a daemon that already had seats in herdr-core stays there (`rig config get terminal.backend` shows which):
 
 - **Direct terminal mounting:** When a seat runs in `herdr-core`, interactive `herdr-app` views mount `{ "terminal": "<hc-addr>" }` directly with zero nested `tmux attach`. Read-only views run `hc attach --observe <hc-addr>` so keystrokes never reach the seat.
 - **Fleet safety rail preserved:** Managed OpenRig seats carry `openrig.*` labels only (never `herdr.space` / `herdr.tab`). Closing a layout view or floating seat window removes the block/overlay only and never kills the seat terminal.

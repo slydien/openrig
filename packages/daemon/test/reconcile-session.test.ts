@@ -380,7 +380,9 @@ describe("binding-only missing-pane repair", () => {
     expect(binding.tmux_pane).toBe("%1");
     expect(binding.updated_at).not.toBe("2000-01-01");
     expect({ ...binding, tmux_pane: null, updated_at: "2000-01-01" }).toEqual((before.bindings as unknown[])[0]);
-    expect({ ...after, bindings: before.bindings }).toEqual(before);
+    // The database notes by itself which backend the seat is bound to now (migration 220).
+    expect(after.terminal_backend_in_use).toEqual([{ id: 1, backend: "tmux" }]);
+    expect({ ...after, bindings: before.bindings, terminal_backend_in_use: before.terminal_backend_in_use }).toEqual(before);
     expect(capture).not.toHaveBeenCalled();
     for (const method of ["createSession", "killSession", "sendText", "sendKeys", "setSessionOption", "startPipePane", "stopPipePane"] as const) {
       expect(tmux[method]).not.toHaveBeenCalled();

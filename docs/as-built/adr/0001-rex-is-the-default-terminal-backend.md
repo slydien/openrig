@@ -1,6 +1,6 @@
 # Rex is the default terminal backend, chosen per daemon
 
-The person wants to use OpenRig from the Rex app on their iPhone, so seats run directly in Rex by default. herdr-core stays available through the `terminal.backend` setting, because that integration works and should not be lost. Until the person has tested their teams from the iPhone app, Rex is opt-in and herdr-core stays the default.
+The person wants to use OpenRig from the Rex app on their iPhone, so seats run directly in Rex by default. herdr-core stays available through the `terminal.backend` setting, because that integration works and should not be lost. The person tested a team from the iPhone app on 2026-12-24, and Rex became the default then.
 
 ## Considered Options
 
@@ -9,6 +9,9 @@ The person wants to use OpenRig from the Rex app on their iPhone, so seats run d
 
 ## Consequences
 
+- A daemon that already has seats and no setting stays on their backend, because a daemon can't see seats in another one: they would be lost, and a relaunch would start second agents. The update that changed the default records the backend once, from the terminals the seats are bound to. After that the record follows the seats: it changes when one is bound to a terminal, never with a setting or a start alone. The daemon also saves the choice as `terminal.backend`, so `rig config` shows it.
+- Without Rex, a launch fails and says what to do. OpenRig doesn't fall back to another backend, because the seats would then be split between two.
+- Rex doesn't run on Windows, so herdr-core stays the default there.
 - Switching backends means stopping every rig, the kernel included, and starting them again.
 - OpenRig alone restarts its seats. After a Rex server restart, Rex's own session restore relaunches Claude Code when Rex's Claude hook is installed, which would leave an agent running that OpenRig didn't start. Seats therefore run without `OSC7577_TOKEN`, which a program needs to ask Rex for that; the person's own Rex sessions keep it.
 - Rex saves a terminal's `env` option in plain text in its state folder. A seat's environment holds tokens, so it reaches the seat's shell through a one-use named pipe instead.

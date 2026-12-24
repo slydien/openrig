@@ -136,7 +136,9 @@ describe("Up API route", () => {
   it("createDaemon wires /api/up route", async () => {
     db.close();
     const { createDaemon } = await import("../src/startup.js");
-    const { app: daemonApp, db: daemonDb } = await createDaemon({ dbPath: ":memory:" });
+    // The backend also decides the attach hints, for the whole process: the later tests' seats are in tmux.
+    vi.stubEnv("OPENRIG_TERMINAL_BACKEND", "tmux");
+    const { app: daemonApp, db: daemonDb } = await createDaemon({ dbPath: ":memory:" }).finally(() => vi.unstubAllEnvs());
     try {
       const res = await daemonApp.request("/api/up", {
         method: "POST",

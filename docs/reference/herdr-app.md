@@ -18,7 +18,7 @@ rig-ended) and updates them when OpenRig is updated.
 
 ### Native `herdr-core` backend & OpenRig Mission Control layout (`openrig`)
 
-OpenRig defaults to **`herdr-core` (`hc`)** for seat PTYs (`terminal.backend = "herdr-core"`, with `terminal.backend = "tmux"` / `OPENRIG_TERMINAL_BACKEND=tmux` available as an opt-in fallback, and `rex` to run seats [directly in Rex](terminal-sessions.md#seats-that-run-in-rex)):
+With `terminal.backend = "herdr-core"` (or `OPENRIG_TERMINAL_BACKEND=herdr-core`), seats run in **`herdr-core` (`hc`)**. The default is [Rex](terminal-sessions.md#seats-that-run-in-rex), which also describes how to switch; a daemon that already had seats in herdr-core stays there:
 
 - **Direct mounting (zero tmux nesting):** Interactive local views of `herdr-core`-backed seats render `{ "terminal": "<hc-addr>" }` directly inside `layouts/rig.json` or floating `herdr-app` windows. Closing a view removes the layout block only and never kills the underlying seat terminal. Read-only views attach via `hc attach --observe <hc-addr>`.
 - **Ground-up Mission Control layout (`layouts/openrig.json`):** OpenRig also ships a complete native `herdr-app` Mission Control layout (`packages/daemon/assets/herdr-app/layouts/openrig.json`, `keys.openrig.json`, `RECIPE.md`) and 11 `openrig-*` mods (`openrig-topbar`, `openrig-fleet`, `openrig-pulse`, `openrig-drawer-tabs`, `openrig-inbox`, `openrig-queue`, `openrig-inspector`, `openrig-seat-header`, `openrig-launcher`, `openrig-seat-menu`, `openrig-crash-cart`). `installOpenRigMissionControl(appHome)` installs and updates them atomically without overwriting user edits.
