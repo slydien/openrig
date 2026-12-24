@@ -257,10 +257,27 @@ before retrying. `rig terminal status` gives Rex about a second to answer.
 
 ### Seats that run in Rex
 
-The views above show seats that run somewhere else. With `terminal.backend` set to `rex` (or
-`OPENRIG_TERMINAL_BACKEND=rex`), the seats themselves run in Rex, with no tmux underneath: one Rex session per rig, named
-after it, and one tab per seat. The setting is for the whole daemon and is read when it starts. Stop every rig before you
-change it, because a daemon doesn't see seats that run in another backend.
+The views above show seats that run somewhere else. By default on macOS and Linux, the seats themselves run in Rex, with
+no tmux underneath: one Rex session per rig, named after it, and one tab per seat.
+
+`terminal.backend` (or `OPENRIG_TERMINAL_BACKEND`) chooses what runs the seats: `rex`, `herdr-core` or `tmux`. It is for the
+whole daemon and is read when the daemon starts. A daemon doesn't see seats that run in another backend, so stop every rig,
+the kernel included, before you change it:
+
+```sh
+rig down <rig>                                 # each running rig
+rig config set terminal.backend herdr-core     # or rex, or tmux
+rig daemon stop
+rig daemon start
+rig up <rig> --existing                        # each rig you want back
+```
+
+Without a setting, a daemon that has seats stays on the backend they run on, also after an update that changes the default.
+It saves that as `terminal.backend` and says so in its log. If you do change the setting while seats are running, the
+daemon's log names the seats it can no longer see.
+
+If Rex isn't installed or can't start, launching a seat fails and says so; OpenRig doesn't fall back to another backend.
+Install Rex, or choose another backend as above. `rig doctor` checks for Rex too.
 
 OpenRig uses the Rex server that `REX_SERVER` names, else `$REX_RUNTIME_DIR/server.sock`, else Rex's default one, and starts
 that server if it isn't running. Seats need macOS or Linux.

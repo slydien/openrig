@@ -26,6 +26,7 @@ describe("createDaemon tmux exec wiring", { timeout: 120000 }, () => {
     vi.stubEnv("TMUX_TMPDIR", tmuxDir);
     vi.stubEnv("TMUX", undefined);
     vi.stubEnv("OPENRIG_NO_KERNEL", "1");
+    vi.stubEnv("OPENRIG_TERMINAL_BACKEND", "tmux");
   });
   afterEach(() => {
     Object.defineProperty(process, "platform", platform);

@@ -4,6 +4,7 @@ import { execFile, spawn, type ChildProcess } from "node:child_process";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { joinedTail, RexSeatAdapter, rexKey } from "../src/adapters/rex-seat-adapter.js";
+import { RexRpcError } from "../src/adapters/rex-rpc.js";
 import { RexSeatStore } from "../src/adapters/rex-seat-store.js";
 import { rexSeatsSchema } from "../src/db/migrations/218_rex_seats.js";
 import { rexSeatPanesSchema } from "../src/db/migrations/219_rex_seat_panes.js";
@@ -52,15 +53,24 @@ beforeEach(() => {
 });
 
 describe("choosing the backend", () => {
-  it("accepts rex from the environment or the setting, and herdr-core stays the default", () => {
+  it("takes the environment, then the setting, then where the seats are, then Rex", () => {
     expect(resolveTerminalBackendMode({ env: { OPENRIG_TERMINAL_BACKEND: "rex" } })).toBe("rex");
     expect(resolveTerminalBackendMode({ env: {}, configured: "rex" })).toBe("rex");
     expect(resolveTerminalBackendMode({ env: { OPENRIG_TERMINAL_BACKEND: "herdr-core" }, configured: "rex" })).toBe("herdr-core");
-    expect(resolveTerminalBackendMode({ env: {} })).toBe("herdr-core");
+    expect(resolveTerminalBackendMode({ env: {}, configured: "tmux", inUse: "herdr-core" })).toBe("tmux");
+    expect(resolveTerminalBackendMode({ env: {}, inUse: "herdr-core" })).toBe("herdr-core");
+    expect(resolveTerminalBackendMode({ env: {} })).toBe(process.platform === "win32" ? "herdr-core" : "rex");
+    expect(resolveTerminalBackendMode({ env: {}, hasExplicitTmuxTestStub: true, inUse: "rex" })).toBe("tmux");
   });
 });
 
 describe("starting seats", () => {
+  it("starts Rex when needed, and fails with Rex's own reason when it can't", async () => {
+    rpc.ensureServerRunning = async () => { throw new RexRpcError("unavailable", "Rex isn't installed on this machine"); };
+    expect(await adapter.createSession("dev@app", "/work", {})).toMatchObject({ ok: false, message: "Rex isn't installed on this machine" });
+    expect(rpc.calls).toEqual([]);
+  });
+
   it("puts a rig's seats in one session named after it, a tab each, even when they start together", async () => {
     const results = await Promise.all(["dev-build@app", "dev-review@app", "ops@other"].map((seat) => adapter.createSession(seat, "/work", {})));
     expect(results).toEqual([{ ok: true }, { ok: true }, { ok: true }]);

@@ -258,6 +258,8 @@ export class RexSeatAdapter extends TmuxAdapter implements SeatTerminalBackend {
   }
 
   private async startSeat(seat: string, cwd: string | undefined, env: Record<string, string>): Promise<string> {
+    // Says why no server answers (Rex missing, or one that didn't start) and what to do about it.
+    await this.rpc.ensureServerRunning();
     const previous = this.store.find(seat);
     if (previous) {
       const kept = await this.observe(previous);

@@ -2,6 +2,7 @@
 // PTY multiplexer (`herdr-core`, `rex`, or `tmux` / `psmux`).
 // HerdrCoreAdapter, RexSeatAdapter and TmuxAdapter satisfy this contract.
 
+import type Database from "better-sqlite3";
 import type {
   PaneCapture,
   SessionProbe,
@@ -24,17 +25,22 @@ export interface SeatAgentStatus {
   statusMs?: number | null;
 }
 
+/** What runs seats when nothing else decides. Rex doesn't run on Windows. */
+export const DEFAULT_TERMINAL_BACKEND: TerminalBackendKind = process.platform === "win32" ? "herdr-core" : "rex";
+
 /**
  * Resolve which PTY backend owns managed seats.
  * Precedence:
  *   1. `OPENRIG_TERMINAL_BACKEND` env var (`"herdr-core"` | `"rex"` | `"tmux"`)
  *   2. Persisted user setting `terminal.backend`
- *   3. Default: `"herdr-core"` (unless `hasExplicitTmuxTestStub` is true)
+ *   3. The backend this daemon's seats are on (`inUse`), so an update or a removed setting never leaves them behind
+ *   4. Default: `"rex"` (unless `hasExplicitTmuxTestStub` is true)
  */
 export function resolveTerminalBackendMode(opts: {
   env?: NodeJS.ProcessEnv;
   configured?: string | null;
   hasExplicitTmuxTestStub?: boolean;
+  inUse?: TerminalBackendKind | null;
 } = {}): TerminalBackendKind {
   const envRaw = (opts.env ?? process.env)["OPENRIG_TERMINAL_BACKEND"]?.trim().toLowerCase();
   if (envRaw === "tmux" || envRaw === "rex") return envRaw;
@@ -45,7 +51,23 @@ export function resolveTerminalBackendMode(opts: {
   if (cfgRaw === "herdr-core" || cfgRaw === "hc") return "herdr-core";
 
   if (opts.hasExplicitTmuxTestStub) return "tmux";
-  return "herdr-core";
+  return opts.inUse ?? DEFAULT_TERMINAL_BACKEND;
+}
+
+/** The backend this daemon last ran its seats on; null while it has never had a seat. */
+export function terminalBackendInUse(db: Database.Database): TerminalBackendKind | null {
+  const row = db.prepare("SELECT backend FROM terminal_backend_in_use WHERE EXISTS (SELECT 1 FROM sessions)").get() as { backend: TerminalBackendKind } | undefined;
+  return row?.backend ?? null;
+}
+
+/** Record the backend this daemon runs on from now. Returns the seats still bound to a running agent on the one before. */
+export function recordTerminalBackendInUse(db: Database.Database, backend: TerminalBackendKind): string[] {
+  const before = terminalBackendInUse(db);
+  const left = before === null || before === backend ? [] : (db.prepare(`
+    SELECT DISTINCT b.tmux_session AS seat FROM bindings b JOIN sessions s ON s.node_id = b.node_id AND s.status = 'running'
+    WHERE b.attachment_type = 'tmux' AND b.tmux_session IS NOT NULL ORDER BY seat`).all() as { seat: string }[]).map((row) => row.seat);
+  db.prepare("INSERT INTO terminal_backend_in_use (id, backend) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET backend = excluded.backend").run(backend);
+  return left;
 }
 
 export interface SeatTerminalBackend {

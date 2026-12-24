@@ -35,6 +35,16 @@ function makeDeps(overrides?: Partial<DoctorDeps>): DoctorDeps {
 }
 
 describe("runDoctorChecks", () => {
+  it("checks for Rex only when agents run in it", () => {
+    const on = (backend: string, exec?: DoctorDeps["exec"]) => runDoctorChecks(makeDeps({
+      configStore: { resolve: () => ({ ...defaultConfig, terminal: { backend } }) } as DoctorDeps["configStore"], ...(exec ? { exec } : {}),
+    })).checks.find((check) => check.name === "rex");
+    const { exec } = makeDeps();
+    expect(on("rex", (cmd, opts) => cmd === "rex version" ? "rex 1.0.1\ncommit: x\n" : exec(cmd, opts))).toMatchObject({ status: "pass", message: expect.stringContaining("rex 1.0.1:") });
+    expect(on("rex", (cmd, opts) => { if (cmd === "rex version") throw new Error("not found"); return exec(cmd, opts); })).toMatchObject({ status: "warn", fix: expect.stringContaining("terminal.backend herdr-core") });
+    expect(on("herdr-core")).toBeUndefined();
+  });
+
   it("monorepo command-dir base resolves via the same daemon root seam as daemon start", () => {
     const deps = makeDeps({
       baseDir: "/Users/example/code/openrig/packages/cli/src/commands",

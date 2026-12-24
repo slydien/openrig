@@ -849,7 +849,7 @@ export default class OpenRigExplorer extends View {
 
   renderSystem(t, snap) {
     const conn = shared("openrig.conn") || {};
-    const backend = this.configData?.settings?.["terminal.backend"]?.value || "herdr-core";
+    const backend = this.configData?.settings?.["terminal.backend"]?.value || "rex";
     const bindings = this.providerStatus?.bindings || [];
 
     const kv = (k, v) =>
@@ -884,7 +884,7 @@ export default class OpenRigExplorer extends View {
               .items_center()
               .child(div().text_size(13).text_color(t.muted).child("Seat backend:"))
               .children(
-                ["herdr-core", "tmux"].map((mode) =>
+                ["rex", "herdr-core", "tmux"].map((mode) =>
                   div()
                     .id(`sys-be-${mode}`)
                     .px(12)

@@ -291,6 +291,21 @@ export function runDoctorChecks(deps: DoctorDeps, providerChecks: DoctorCheck[] 
     });
   }
 
+  // 4b. Rex, when seats run in it. The daemon also finds it through REX_BIN_DIR and in the macOS app, so this only warns.
+  if (deps.configStore.resolve().terminal?.backend === "rex") {
+    try {
+      checks.push({ name: "rex", status: "pass", message: `${deps.exec("rex version").trim().split("\n")[0]}: OpenRig runs its agents in Rex.` });
+    } catch {
+      checks.push({
+        name: "rex",
+        status: "warn",
+        message: "rex not found on this shell's PATH.",
+        reason: "OpenRig runs its agents in Rex (terminal.backend is rex, the default). Without it no agent can start.",
+        fix: "Install Rex (https://www.superlogical.com/rex/docs), or choose another terminal: rig config set terminal.backend herdr-core (or tmux), then restart the daemon.",
+      });
+    }
+  }
+
   // 5. cmux shell check (optional but recommended for Open CMUX workflows)
   let shellCmuxPassed = false;
   try {

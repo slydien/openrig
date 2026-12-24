@@ -48,8 +48,9 @@ skill yet, and `/reload-skills` is the person's to type. Read the `SKILL.md` the
 folder, such as `~/project/.claude/skills/rigs`) with your file-read tool now, and follow it from there. It carries the
 install, the OpenRig view and the handoff to the operator, so adding it isn't the last setup step: it's the first.
 
-You need Node.js 22 (22.14.0 or newer) or 24, tmux, macOS or Linux (WSL2 on Windows), and Claude Code or Codex
-signed in. Use Node.js 22 on Apple silicon. One provider is enough to start.
+You need Node.js 22 (22.14.0 or newer) or 24, tmux, [Rex](https://www.superlogical.com/rex/docs) (the agents run in it;
+[other terminals work too](docs/reference/terminal-sessions.md#seats-that-run-in-rex)), macOS or Linux (WSL2 on Windows), and
+Claude Code or Codex signed in. Use Node.js 22 on Apple silicon. One provider is enough to start.
 
 Already have OpenRig? Use the tag that matches `rig --version`, or upgrade first.
 

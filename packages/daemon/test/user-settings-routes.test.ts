@@ -152,8 +152,8 @@ describe("config routes (User Settings v0)", () => {
     // + 2 daemon.allowed_hosts, daemon.allowed_origins (the browser boundary's saved allowlists; default empty).
     // + 1 queue.stuck_sweep_max_rows_per_pass (#3635 max candidates per stuck-sweep pass; default 200, 0 = unlimited).
     // + 1 daemon.queue_wait_max_seconds (#4456 queue reads; default 50).
-    // + 1 terminal.backend (seat PTY backend; default herdr-core, opt-in tmux).
-    expect(body.settings["terminal.backend"]).toMatchObject({ value: "herdr-core", source: "default" });
+    // + 1 terminal.backend (seat PTY backend; default rex).
+    expect(body.settings["terminal.backend"]).toMatchObject({ value: "rex", source: "default" });
     expect(Object.keys(body.settings).length).toBe(123);
     expect(body.settings["queue.stuck_sweep_max_rows_per_pass"]).toMatchObject({ value: 200, source: "default", defaultValue: 200 });
     expect(body.settings["daemon.queue_wait_max_seconds"]).toMatchObject({ value: 50, source: "default", defaultValue: 50 });

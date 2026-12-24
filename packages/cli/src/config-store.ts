@@ -399,7 +399,8 @@ const DEFAULTS = {
   },
   // OPR.0.4.6.02 S1 — inner-tmux status bar OFF at launch by default.
   terminal: {
-    backend: "herdr-core",
+    // As in the daemon (DEFAULT_TERMINAL_BACKEND): Rex doesn't run on Windows.
+    backend: process.platform === "win32" ? "herdr-core" : "rex",
     statusBar: false,
     tmuxServer: "inherit",
     historyLimit: 10000,
