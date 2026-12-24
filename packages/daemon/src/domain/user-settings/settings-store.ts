@@ -1053,8 +1053,8 @@ const KEY_CONSTRAINTS: Partial<Record<SettingsValidKey, KeyConstraint>> = {
   },
   "policies.seat_scale.protected_rigs": seatScaleRigListConstraint,
   "policies.seat_scale.opt_in_rigs": seatScaleRigListConstraint,
-  "terminal.backend": choiceConstraint(["herdr-core", "tmux"],
-    (raw) => `Invalid value for terminal.backend: must be "herdr-core" or "tmux", got "${raw}"`),
+  "terminal.backend": choiceConstraint(["herdr-core", "rex", "tmux"],
+    (raw) => `Invalid value for terminal.backend: must be "herdr-core", "rex" or "tmux", got "${raw}"`),
   "terminal.tmux_server": choiceConstraint(["inherit", "isolated"],
     (raw) => `Invalid value for terminal.tmux_server: must be "inherit" or "isolated", got "${raw}"`),
   // #4166 review: the daemon must reject what the CLI's retryInteger rejects, so both

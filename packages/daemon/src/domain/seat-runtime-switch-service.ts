@@ -223,6 +223,9 @@ export class SeatRuntimeSwitchService {
   /** Validate and plan a successor-first runtime/account move, executing it under the seat's lifecycle guard unless dry-run. */
   async setRuntime(input: SetRuntimeInput): Promise<SetRuntimeResult> {
     const refuse = (code: string, message: string, guidance?: string): RuntimeSwitchRefusal => ({ ok: false, code, message, ...(guidance ? { guidance } : {}) });
+    // Said before a successor is launched that could never take the seat's place.
+    const { inPlaceReplacementRefusal } = this.deps.tmuxAdapter;
+    if (inPlaceReplacementRefusal) return refuse("runtime_switch_unsupported_backend", inPlaceReplacementRefusal);
     const normalizedRuntime = normalizeRuntimeAlias(input.runtime);
     // A built-in runtime, or a community harness whose installed preset defines it. Anything else is a typo, not a target.
     if (normalizedRuntime !== "codex" && normalizedRuntime !== "claude-code" && normalizedRuntime !== "antigravity" && normalizedRuntime !== "pi" && normalizedRuntime !== "omp" && normalizedRuntime !== "omp-tui" && !isCommunityHarnessRuntime(normalizedRuntime)) {
@@ -897,8 +900,8 @@ export class SeatRuntimeSwitchService {
     const probe = await tmux.probeSession(stagingSession).catch(() => ({ state: "unknown" as const }));
     if (probe.state === "absent") return { ok: true };
     if (probe.state !== "present") return { ok: false, message: "the staging session's presence couldn't be established" };
-    if (tmux.backendKind === "herdr-core") {
-      // A herdr-core terminal has no pane to hold: ending its program and removing it is the retirement.
+    if (tmux.backendKind === "herdr-core" || tmux.backendKind === "rex") {
+      // A herdr-core or Rex terminal has no pane to hold: ending its program and removing it is the retirement.
       const removed = await tmux.killSession(stagingSession);
       if (!removed.ok && removed.code !== "session_not_found") return { ok: false, message: removed.message ?? "the staging terminal couldn't be removed" };
       return { ok: true };

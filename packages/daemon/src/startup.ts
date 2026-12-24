@@ -724,6 +724,8 @@ export async function createDaemon(opts?: DaemonOptions): Promise<DaemonResult> 
   setDaemonTmuxControl({ requested: process.env.OPENRIG_TMUX_CONTROL === "1", ...(controlExec ? { status: controlExec.status } : {}) });
   const { resolveTerminalBackendMode } = await import("./domain/terminal-backend.js");
   const { HerdrCoreAdapter } = await import("./adapters/herdr-core-adapter.js");
+  const { RexSeatAdapter } = await import("./adapters/rex-seat-adapter.js");
+  const { RexSeatStore } = await import("./adapters/rex-seat-store.js");
   // Only a value someone chose (config file or env) counts as configured. The store's own default ("herdr-core") is
   // resolveTerminalBackendMode's default too, and passing it as configured would beat a test's injected tmux stub:
   // that sent every test daemon's seats into the person's real herdr-core.
@@ -735,6 +737,8 @@ export async function createDaemon(opts?: DaemonOptions): Promise<DaemonResult> 
   });
   const tmuxAdapter: TmuxAdapter = terminalBackendMode === "herdr-core"
     ? new HerdrCoreAdapter({ daemonInstance: OPENRIG_HOME })
+    : terminalBackendMode === "rex"
+    ? new RexSeatAdapter({ store: new RexSeatStore(db), pipeDir: nodePath.join(OPENRIG_HOME, "run", "rex-launch") })
     : process.platform === "win32" && !opts?.tmuxExec
       ? new PsmuxAdapter(execCommand, undefined, argvExec, tmuxSelection?.executionArgs)
       : new TmuxAdapter(opts?.tmuxExec ?? (process.platform === "win32" ? execCommand : execTmuxCommand), undefined, argvExec, tmuxSelection?.executionArgs);
