@@ -7,8 +7,8 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { RigRepository } from "../src/domain/rig-repository.js";
 import { SnapshotRepository } from "../src/domain/snapshot-repository.js";
-import { getNodeInventory, getNodeInventoryForAllRigs, getNodeDetail, getNodeInventoryWithContext, getNodeDetailWithContext } from "../src/domain/node-inventory.js";
-import { setDaemonTmuxServer } from "../src/adapters/tmux-server.js";
+import { getNodeInventory, getNodeInventoryForAllRigs, getNodeDetail, getNodeInventoryWithContext, getNodeDetailWithContext, seatNeedsAttention } from "../src/domain/node-inventory.js";
+import { setDaemonSeatsRunInRex, setDaemonTmuxServer } from "../src/adapters/tmux-server.js";
 import type { RuntimeAdapter } from "../src/domain/runtime-adapter.js";
 import type { ContextUsage } from "../src/domain/types.js";
 import { SessionRegistry } from "../src/domain/session-registry.js";
@@ -630,6 +630,21 @@ describe("Node Inventory Projection", () => {
       const entries = getNodeInventory(db, "rig-1");
       const entry = entries.find((e) => e.logicalId === "dev.impl");
       expect(entry?.lifecycleState).toBe("running");
+    });
+
+    it("a seat whose Rex tab is gone needs attention and says how to bring it back; other backends and a stopped seat don't", () => {
+      seedPodAwareRig(db);
+      seedSession(db, "node-1", "dev-impl@test-rig", { status: "detached" });
+      const seat = () => getNodeInventory(db, "rig-1").find((n) => n.logicalId === "dev.impl")!;
+      expect(seat().closedTerminal).toBeUndefined();
+      setDaemonSeatsRunInRex(true);
+      try {
+        expect(seat().closedTerminal).toContain("rig launch test-rig dev.impl");
+        expect(seatNeedsAttention(seat(), null)).toBe(true);
+        expect(seat().tmuxAttachCommand).toBe("rig terminal open rig:test-rig --provider rex");
+        db.prepare("UPDATE sessions SET status = 'exited' WHERE node_id = 'node-1'").run();
+        expect(seat().closedTerminal).toBeUndefined();
+      } finally { setDaemonSeatsRunInRex(false); }
     });
 
     it("detached session + usable snapshot with token for THIS node -> lifecycleState=recoverable", () => {

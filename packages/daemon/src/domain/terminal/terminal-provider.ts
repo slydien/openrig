@@ -38,6 +38,8 @@ export interface ComposedPane {
   attachArgv?: string[];
   /** Direct herdr-core terminal address when the seat itself runs in herdr-core (no tmux wrapper needed). */
   directTerminal?: string;
+  /** The Rex session the seat's own tab is in, when the seat itself runs in Rex: Rex shows that tab, not a copy. */
+  rexSession?: string;
   /** True when the attach is view-only (`tmux attach -r`) — cross-rig / saved read-only. */
   readOnly: boolean;
   /** Structured host id of a remote (ssh) tile; absent for a local seat. The seat name alone doesn't say which host. */

@@ -265,14 +265,26 @@ change it, because a daemon doesn't see seats that run in another backend.
 OpenRig uses the Rex server that `REX_SERVER` names, else `$REX_RUNTIME_DIR/server.sock`, else Rex's default one, and starts
 that server if it isn't running. Seats need macOS or Linux.
 
-- Closing a seat's tab ends the agent in it. The seat then reads as stopped.
+- `rig terminal open <view>` shows these seats by selecting their rig's session in the Rex app; nothing is copied. No other
+  terminal program can show them. From a terminal, `rig capture` reads a seat's screen and `rig send` writes to it.
+- Closing a seat's tab ends the agent in it. `rig ps --nodes` then shows the seat as needing attention, with the command
+  that brings it back on its own conversation (`rig launch <rig> <seat>`). OpenRig never relaunches it by itself.
+- Rex can undo a closed tab for a while (about a minute in Rex 1.0), and the agent runs on, hidden, during that time.
+  Undoing the close brings the seat back as it was. Launching the seat instead ends the hidden agent first, so a seat never
+  has two. If every tab was closed, the seats read "liveness unconfirmed" until that time is over.
 - After a Rex server restart, Rex shows the old tabs with a plain shell in them. OpenRig reads those seats as stopped and
   closes such a tab when it starts the seat again, unless something is running in it.
 - A seat's environment holds tokens, and Rex saves what it is given to disk. OpenRig hands it to the seat's shell directly
   instead, so Rex never has it.
 
-Not available with this backend yet: replacing a seat's agent in place (`rig seat handover`, `rig seat set-runtime`, an
-in-place restart), which is refused before anything is stopped; `process_limits`; and `rig terminal open`.
+- `rig seat handover`, `rig seat set-runtime` and a restart in place keep the seat's tab. When the agent's shell has to be
+  replaced, Rex starts a new terminal in that tab, so the older text is no longer on screen; the seat's transcript keeps it.
+  During `set-runtime`, the successor has a tab of its own, named `<seat> (replacing)`.
+- What an agent reports to Rex about itself (working, idle, waiting for a permission) decides the seat's activity. An agent
+  that reports nothing is read from its screen, as with the other backends.
+
+Not available with this backend: `process_limits`, and reading the cursor's position. Without the cursor, OpenRig can't
+always tell an empty input box from a draft, and says so.
 
 ## herdr-app
 

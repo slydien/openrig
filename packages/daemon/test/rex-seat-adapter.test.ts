@@ -1,14 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import Database from "better-sqlite3";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { joinedTail, RexSeatAdapter, rexKey } from "../src/adapters/rex-seat-adapter.js";
 import { RexSeatStore } from "../src/adapters/rex-seat-store.js";
 import { rexSeatsSchema } from "../src/db/migrations/218_rex_seats.js";
-import { SeatHandoverService } from "../src/domain/seat-handover-service.js";
-import { SeatLifecycleService } from "../src/domain/seat-lifecycle-service.js";
-import { SeatRuntimeSwitchService } from "../src/domain/seat-runtime-switch-service.js";
+import { rexSeatPanesSchema } from "../src/db/migrations/219_rex_seat_panes.js";
+import { SeatStructuralActivityService } from "../src/domain/seat-structural-activity-service.js";
 import { terminatePaneInPlace } from "../src/domain/pane-cutover.js";
 import { resolveTerminalBackendMode } from "../src/domain/terminal-backend.js";
 import { FakeRexRpc, type FakeRexBlock } from "./helpers/fake-rex-rpc.js";
@@ -28,13 +27,27 @@ function runCommand(block: FakeRexBlock): void {
   }));
 }
 const makeAdapter = (launchTimeoutMs = 5_000) => new RexSeatAdapter({ rpc, store: new RexSeatStore(db), pipeDir, launchTimeoutMs });
-const blockOf = (seat: string) => rpc.blocks.get(new RexSeatStore(db).find(seat)!.blockId)!;
+const recordOf = (seat: string) => new RexSeatStore(db).find(seat)!;
+const blockOf = (seat: string) => rpc.blocks.get(recordOf(seat).blockId)!;
+
+/** Give each new terminal a real process, so ending it can be seen. */
+const programs: ChildProcess[] = [];
+function runReal(block: FakeRexBlock): void {
+  runCommand(block);
+  const program = spawn("sleep", ["60"], { stdio: "ignore", detached: true });
+  programs.push(program);
+  block.shellPid = program.pid!;
+  block.foreground = { pid: program.pid!, name: "bash" };
+}
+const ended = (program: ChildProcess) => program.exitCode !== null || program.signalCode !== null;
+afterEach(() => { for (const program of programs.splice(0)) if (!ended(program)) program.kill("SIGKILL"); });
 
 beforeEach(() => {
   rpc = new FakeRexRpc();
   rpc.onStart = runCommand;
   db = new Database(":memory:");
   db.exec(rexSeatsSchema.sql);
+  db.exec(rexSeatPanesSchema.sql);
   adapter = makeAdapter();
 });
 
@@ -200,39 +213,172 @@ describe("driving and reading", () => {
     block.foreground = { pid: 2 ** 30 + 777, name: "claude" };
     expect(await adapter.getPanePid(block.id)).toBe(block.shellPid);
     expect(await adapter.getPaneCommand("dev@app")).toBe("claude");
-    expect(await adapter.readAllPaneProcesses()).toEqual(new Map([[block.id, { pid: block.shellPid, command: "claude", dead: false }]]));
+    expect(await adapter.readAllPaneProcesses()).toEqual(new Map([[recordOf("dev@app").pane, { pid: block.shellPid, command: "claude", dead: false }]]));
   });
 });
 
-describe("replacing an agent in place", () => {
-  it("is refused before anything in the terminal is stopped", async () => {
+describe("a tab closed with undo, which Rex hides while its agent still runs", () => {
+  beforeEach(async () => {
+    rpc.onStart = runReal;
     await adapter.createSession("dev@app", "/work", {});
-    const block = blockOf("dev@app");
-    const result = await terminatePaneInPlace(adapter, block.id, { pollMs: 1, timeoutMs: 5, sleep: async () => {} }, "Retiree", "dev@app", { runtime: "codex" });
-    expect(result).toMatchObject({ ok: false, message: expect.stringContaining("isn't supported on the Rex terminal backend yet") });
-    expect(await adapter.setRemainOnExit()).toMatchObject({ ok: false, code: "not_supported_on_rex" });
-    expect(block.typed).toEqual([]);
-    expect(await adapter.hasSession("dev@app")).toBe(true);
+    rpc.closeWithUndo(blockOf("dev@app").id);
   });
 
-  it("is refused by set-runtime, handover and restart before any of them plans or changes anything", async () => {
-    const runtimeSwitch = Object.assign(Object.create(SeatRuntimeSwitchService.prototype) as SeatRuntimeSwitchService, { deps: { tmuxAdapter: adapter } });
-    expect(await runtimeSwitch.setRuntime({ runtime: "codex", reason: "try" } as never)).toMatchObject({ ok: false, code: "runtime_switch_unsupported_backend" });
-    const handover = Object.assign(Object.create(SeatHandoverService.prototype) as object, { tmuxAdapter: adapter }) as unknown as
-      { handover(input: object): Promise<unknown> };
-    for (const source of [undefined, "rebuild", "fork:abc"]) {
-      for (const dryRun of [true, false]) {
-        expect(await handover.handover({ seatRef: "dev@app", reason: "try", source, dryRun })).toMatchObject({ ok: false, code: "source_not_supported" });
-      }
-    }
-    for (const runtime of ["codex", "claude-code"]) {
-      const lifecycle = Object.assign(Object.create(SeatLifecycleService.prototype) as object, { tmuxAdapter: adapter,
-        describe: () => ({ rigId: "r", nodeId: "n" }), rigRepo: { getRig: () => ({ nodes: [{ id: "n", runtime }] }) } }) as unknown as
-        { inPlaceSeat(resolved: object, seatRef: string, runtime: string): Promise<unknown> };
-      expect(await lifecycle.inPlaceSeat({}, "dev@app", runtime)).toMatchObject({ ok: false, code: "in_place_unsupported_backend" });
-    }
-    expect(rpc.calls).toEqual([]);
+  it("reads as stopped, but its terminal isn't dead", async () => {
+    expect(await adapter.probeSession("dev@app")).toEqual({ state: "absent" });
+    expect(await adapter.isPaneDead(recordOf("dev@app").pane)).toBe(false);
+    expect(ended(programs[0]!)).toBe(false);
   });
+
+  it("starts the seat again only once that agent has ended, also in a daemon that started later", async () => {
+    const later = makeAdapter();
+    let running: boolean | undefined;
+    rpc.onStart = (block) => { running = !ended(programs[0]!); runReal(block); };
+    expect(await later.createSession("dev@app", "/work", {})).toEqual({ ok: true });
+    expect(running).toBe(false);
+    expect(programs.filter((program) => !ended(program))).toHaveLength(1);
+  });
+
+  it("ends that agent when the seat is stopped", async () => {
+    expect(await adapter.killSession("dev@app")).toMatchObject({ ok: false, code: "session_not_found" });
+    expect(ended(programs[0]!)).toBe(true);
+    expect(recordOf("dev@app")).toBeNull();
+  });
+
+  it("starts nothing while Rex can't be reached", async () => {
+    rpc.down = true;
+    expect(await adapter.createSession("dev@app", "/work", {})).toMatchObject({ ok: false, code: "rex_unavailable" });
+    expect(programs).toHaveLength(1);
+    expect(recordOf("dev@app")).not.toBeNull();
+  });
+
+  it("is the running seat again when the person undoes the close", async () => {
+    rpc.undo(recordOf("dev@app").blockId);
+    expect(await adapter.probeSession("dev@app")).toEqual({ state: "present" });
+    expect(await adapter.createSession("dev@app", "/work", {})).toMatchObject({ ok: false, code: "duplicate_session" });
+  });
+
+  it("never signals a later process that got the same pid", async () => {
+    const record = recordOf("dev@app");
+    new RexSeatStore(db).save({ ...record, root: { ...record.root!, start: "an earlier boot:1" } });
+    expect(await adapter.createSession("dev@app", "/work", {})).toEqual({ ok: true });
+    expect(ended(programs[0]!)).toBe(false);
+  });
+});
+
+it.skipIf(process.platform === "win32")("never ends a program that only shares a terminal with the seat's", async () => {
+  // In a terminal of its own: a program in front that the "seat" didn't start.
+  const inTerminal = `
+    import { spawn } from "node:child_process";
+    import { endTerminalProcesses, processIdentity } from ${JSON.stringify(path.resolve(import.meta.dirname, "../src/adapters/rex-seat-process.ts"))};
+    const other = spawn("sleep", ["60"], { stdio: "ignore" });
+    const seat = spawn(process.execPath, ["-e", "process.on('SIGHUP', () => {}); process.stdout.write('up'); setInterval(() => {}, 1000)"], { stdio: ["ignore", "pipe", "ignore"] });
+    await new Promise((resolve) => seat.stdout.once("data", resolve));
+    await endTerminalProcesses(await processIdentity(seat.pid), 100);
+    console.log("seat " + (await processIdentity(seat.pid) ? "runs" : "ended") + ", other " + (await processIdentity(other.pid) ? "runs" : "ended"));
+    other.kill("SIGKILL");
+    process.exit(0);`;
+  const file = path.join(process.env.OPENRIG_HOME!, "shared-terminal.mts");
+  fs.writeFileSync(file, inTerminal);
+  const command = `${process.execPath} --import tsx ${file}`;
+  const args = process.platform === "darwin" ? ["-q", "/dev/null", "/bin/sh", "-c", command] : ["-qec", command, "/dev/null"];
+  const out = await new Promise<string>((resolve) => execFile("script", args, { cwd: path.resolve(import.meta.dirname, "..") }, (_err, stdout) => resolve(stdout)));
+  expect(out).toContain("seat ended, other runs");
+});
+
+describe("replacing an agent in place", () => {
+  const timing = { pollMs: 5, timeoutMs: 2_000, sleep: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)) };
+  beforeEach(async () => {
+    rpc.onStart = runReal;
+    await adapter.createSession("dev@app", "/work", { OPENRIG_NODE_ID: "n1", OPENRIG_OCCUPANT_GENERATION: "g1", KEPT: "k", DROPPED: "d" });
+  });
+  const end = async (seat: string) => {
+    const block = blockOf(seat);
+    const result = await terminatePaneInPlace(Object.assign(adapter, { isPaneDead: async () => {
+      if (ended(programs[0]!)) block.exit = 0;
+      return block.exit !== null;
+    } }), recordOf(seat).pane, timing);
+    delete (adapter as { isPaneDead?: unknown }).isPaneDead;
+    return result;
+  };
+
+  it("starts the next one in the same pane and tab, with the seat's environment, and closes the old terminal", async () => {
+    const { pane, blockId } = recordOf("dev@app");
+    const { window } = blockOf("dev@app");
+    expect(await adapter.respawnPane(pane, "/bin/bash", { env: {} })).toMatchObject({ ok: false, code: "pane_active" });
+    expect(await end("dev@app")).toMatchObject({ ok: true });
+    expect(await adapter.probeSession("dev@app")).toEqual({ state: "present" });
+    expect(await adapter.respawnPane(pane, "/bin/bash", { cwd: "/next", env: { OPENRIG_OCCUPANT_GENERATION: "g2" }, seatEnvironment: { remove: ["DROPPED"], set: { ADDED: "a" } } }))
+      .toEqual({ ok: true });
+    expect([...rpc.blocks.values()].map((block) => [block.window, block.options.cwd])).toEqual([[window, "/next"]]);
+    expect(recordOf("dev@app")).toMatchObject({ seat: "dev@app", pane });
+    expect(recordOf("dev@app").blockId).not.toBe(blockId);
+    const env = await Promise.all(["KEPT", "DROPPED", "ADDED", "OPENRIG_OCCUPANT_GENERATION"].map((key) => adapter.getSessionEnv("dev@app", key)));
+    expect(env).toEqual(["k", undefined, "a", "g2"]);
+    expect(await makeAdapter().getSessionEnv("dev@app", "OPENRIG_OCCUPANT_GENERATION")).toBe("g2");
+  });
+
+  it("never starts one without the seat's environment", async () => {
+    await end("dev@app");
+    expect(await makeAdapter().respawnPane(recordOf("dev@app").pane, "/bin/bash")).toMatchObject({ ok: false, code: "seat_environment_unknown" });
+    expect(programs).toHaveLength(1);
+  });
+
+  it("can be tried again after the new terminal failed to start", async () => {
+    await end("dev@app");
+    const { pane } = recordOf("dev@app");
+    Object.assign(adapter, { launchTimeoutMs: 50 });
+    rpc.onStart = () => { /* its shell never reads the environment */ };
+    expect(await adapter.respawnPane(pane, "/bin/bash")).toMatchObject({ ok: false });
+    Object.assign(adapter, { launchTimeoutMs: 5_000 });
+    rpc.onStart = runReal;
+    expect(await adapter.respawnPane(pane, "/bin/bash")).toEqual({ ok: true });
+    expect(await adapter.getSessionEnv("dev@app", "KEPT")).toBe("k");
+  });
+
+  it("exchanges a staged successor with the seat, keeps each name's identity, and can undo it", async () => {
+    await adapter.createSession("openrig-switch-1", "/work", { OPENRIG_NODE_ID: "n1", OPENRIG_SESSION_NAME: "dev@app", OPENRIG_OCCUPANT_GENERATION: "g2", OPENRIG_SEAT_LAUNCH_DIR: "/successor" });
+    expect([...rpc.sessions.values()]).toEqual(["app"]);
+    expect([...rpc.blocks.values()].map((block) => block.label)).toEqual(["dev", "dev (replacing)"]);
+    const seat = recordOf("dev@app"), staged = recordOf("openrig-switch-1");
+    const exchange = (canonicalPane: string, stagedPane: string) =>
+      adapter.swapRuntimeSwitchPanes({ nodeId: "n1", canonicalSession: "dev@app", stagingSession: "openrig-switch-1", canonicalPane, stagedPane });
+    expect(await exchange(staged.pane, seat.pane)).toMatchObject({ ok: false, code: "runtime_switch_target_changed" });
+    expect(await exchange(seat.pane, staged.pane)).toEqual({ ok: true });
+    expect(recordOf("dev@app")).toMatchObject({ pane: staged.pane, blockId: staged.blockId, root: staged.root, identity: seat.identity });
+    expect(recordOf("openrig-switch-1")).toMatchObject({ pane: seat.pane, blockId: seat.blockId, root: seat.root });
+    expect([...rpc.blocks.values()].map((block) => block.label)).toEqual(["dev (replacing)", "dev"]);
+    // The switch copies the successor's folder values to the seat, reading them from the staging name after the exchange.
+    expect(await adapter.getSessionEnv("openrig-switch-1", "OPENRIG_SEAT_LAUNCH_DIR")).toBe("/successor");
+    // As recovery does it, in a daemon that started later.
+    const later = makeAdapter();
+    expect(await later.adoptRuntimeSwitchStaging({ nodeId: "n1", stagingSession: "openrig-switch-1", pane: seat.pane, generations: ["g2"] })).toEqual({ ok: true });
+    expect(await exchange(staged.pane, seat.pane)).toEqual({ ok: true });
+    expect(recordOf("dev@app")).toEqual(seat);
+  });
+});
+
+it("reads what the agent in front says about itself, and nothing from one that has exited", async () => {
+  await adapter.createSession("dev@app", "/work", {});
+  const block = blockOf("dev@app");
+  const status = async () => (await adapter.capturePanesContent(["dev@app"]))!.get("dev@app")!.agentStatus;
+  expect(await status()).toBeNull();
+  block.foreground = { pid: 2 ** 30 + 777, name: "claude" };
+  block.status = [{ state: "blocked", kind: "permission", msg: "approve Bash: touch x", app: "claude", updated_at: "2026-12-24T12:00:00Z", owner: { pid: 2 ** 30 + 777, name: "claude" } }];
+  expect(await status()).toMatchObject({ state: "blocked", kind: "permission", msg: "approve Bash: touch x" });
+  const activity = new SeatStructuralActivityService(adapter);
+  const seen = async () => { await activity.pollSeat("dev@app", await adapter.capturePanesContent(["dev@app"])); return activity.getStructuralActivity("dev@app"); };
+  expect(await seen()).toMatchObject({ state: "attention", reason: "permission_prompt", evidence: "approve Bash: touch x" });
+  expect((await adapter.readAllSessionWindows())!.get("dev@app")!.activity).toBe(Date.parse("2026-12-24T12:00:00Z") / 1000);
+  block.status[0]!.state = "working";
+  expect(await seen()).toMatchObject({ state: "agent_active", reason: "agent_reports_working" });
+  expect((await adapter.readAllSessionWindows())!.get("dev@app")!.activity).toBeGreaterThan(Date.now() / 1000 - 5);
+  block.status[0]!.state = "idle";
+  expect(await seen()).toMatchObject({ state: "agent_idle" });
+  block.foreground = { pid: block.shellPid, name: "bash" };
+  expect(await status()).toBeNull();
+  expect(await seen()).toMatchObject({ state: "unknown" });
+  expect(await adapter.readAllSessionWindows()).toEqual(new Map());
 });
 
 it("closes its connection when the daemon stops", async () => {

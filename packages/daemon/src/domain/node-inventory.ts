@@ -46,7 +46,7 @@ import {
   resolvePersistedRestorePosture,
 } from "./permission-policy/persisted-restore-posture.js";
 import { readReadyFreshLaunchFences } from "./fresh-occupant-relation.js";
-import { daemonTmuxAttachCommand, daemonTmuxServerArgs, daemonTmuxServerInfo, tmuxAttachCommand } from "../adapters/tmux-server.js";
+import { closedRexTabGuidance, daemonTmuxAttachCommand, daemonTmuxServerArgs, daemonTmuxServerInfo, tmuxAttachCommand } from "../adapters/tmux-server.js";
 import { communityHarnessLabel } from "./community-harness-presets.js";
 import { communityHarnessOf } from "./built-in-runtimes.js";
 import { sessionCommunityHarnessSelect } from "./session-registry.js";
@@ -1195,6 +1195,9 @@ function buildInventoryItem(
     && (row.session_status === "running" || row.session_status === "detached");
   const sessionStatus = externallyAttached ? "attached" : paneExited ? "exited"
     : row.session_status === "running" && identityVerdictConfirmsSessionMissing(identityVerdict) ? "detached" : row.session_status;
+  // A daemon that starts and finds the seat's session gone records it as detached.
+  const closedTerminal = row.intentionally_stopped !== 1 && !externallyAttached && (row.session_status === "detached"
+    || (row.session_status === "running" && identityVerdictConfirmsSessionMissing(identityVerdict))) ? closedRexTabGuidance(row.rig_name, row.logical_id) : null;
   const startupStatus = paneExited || (sessionStatus === "running" && identityVerdictDownranksRunning(identityVerdict?.verdict))
     ? "attention_required" : row.startup_status as NodeInventoryEntry["startupStatus"];
   // #2940: a keep_alive seat whose recovery ran out waits for a person while it isn't running. A stop (requested or
@@ -1318,6 +1321,7 @@ function buildInventoryItem(
     ...(agentLiveness ? { agentLiveness } : {}),
     ...(conversationUnverified ? { conversationUnverified } : {}),
     heldReason: deriveHeldReason(db, row.rig_id, row.node_id, sessionStatus),
+    ...(closedTerminal ? { closedTerminal } : {}),
     ...(row.handover_at ? startedWithoutRequired(db, row.node_id, row.session_id) : {}),
   };
   return {
@@ -1758,6 +1762,7 @@ const NEEDS_INPUT_RUNGS: readonly EvidenceRungId[] = ["needs-input-chrome", "lif
  *     launch or restore result (`isUnlaunchedHeldWithoutWork`)
  *   - a recorded startup error (`latestError` present)
  *   - an occupant a handover started without a required startup file (`startedWithoutRequired`, #2456)
+ *   - a seat whose own Rex tab is gone (`closedTerminal`)
  */
 export function seatNeedsAttention(
   entry: NodeInventoryEntry,
@@ -1772,7 +1777,8 @@ export function seatNeedsAttention(
     || providerFailureNeedsAttention(activity, entry.runtime)
     || (entry.heldReason != null && !isUnlaunchedHeldWithoutWork(entry, assignedWorkCount))
     || entry.latestError != null
-    || (entry.startedWithoutRequired?.length ?? 0) > 0;
+    || (entry.startedWithoutRequired?.length ?? 0) > 0
+    || entry.closedTerminal != null;
 }
 
 /** The newest queue transition a seat wrote itself (a claim, note or handoff): for a seat attached from an outside program,
@@ -2105,7 +2111,12 @@ export function hookOrPaneActivity(
   // that idle hook replaces it; running/needs_input hooks keep their meaning. The structural cache owns freshness.
   const newerHookReview = runtime === "codex" && structural?.state === "attention" && structural.reason === "hook_trust_gate"
     && Date.parse(structural.captureStartedAt ?? "") > Date.parse(hookActivity?.eventAt ?? "");
-  if (hookActivity && hookActivity.state !== "unknown" && !(hookActivity.state === "idle" && (idleYieldsToFrame || newerHookReview))) {
+  // An agent can start waiting for a person without a hook of its own: Antigravity posts PreToolUse, then only its status
+  // report says the tool needs approval. Its report, read after that hook, replaces it.
+  const blockedSinceHook = structural?.agentReportsBlocked === true && hookActivity?.state !== "needs_input"
+    && Date.parse(structural.captureStartedAt ?? "") > Date.parse(hookActivity?.eventAt ?? "");
+  if (hookActivity && hookActivity.state !== "unknown" && !blockedSinceHook
+    && !(hookActivity.state === "idle" && (idleYieldsToFrame || newerHookReview))) {
     return { source: "hook", activity: hookActivity };
   }
 

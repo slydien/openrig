@@ -452,7 +452,7 @@ export class AntigravityRuntimeAdapter implements RuntimeAdapter {
     }
 
     const target = this.targetOf(binding);
-    const sent = await this.tmux.sendShellCommand(target, command);
+    const sent = await this.tmux.sendShellCommand(target, command, undefined, { execInScript: true });
     if (!sent.ok) {
       return {
         ok: false,

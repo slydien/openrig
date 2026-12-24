@@ -252,6 +252,8 @@ export interface TerminalServiceDeps {
   hasSession(tmuxSession: string): Promise<boolean> | boolean;
   /** Resolve a live seat's direct herdr-core terminal address when running on the herdr-core backend. */
   resolveHerdrCoreAddress?(sessionName: string): Promise<string | null> | string | null;
+  /** Given when seats run directly in Rex: the Rex session a live seat's own tab is in. */
+  resolveRexSession?(sessionName: string): Promise<string | null> | string | null;
   /**
    * The tmux executable the daemon itself resolves, for local pane commands (#707). Only an
    * absolute path is used; anything else, or no resolver, keeps the bare `tmux` token.
@@ -390,8 +392,8 @@ async function readTmuxInventory(runTmux: (args: string[]) => Promise<string>): 
 export const KERNEL_SPACE_LABEL = "openrig kernel";
 
 type ResolvedView = { id: string; rigName?: string; rigViewer?: boolean; members: ViewMemberInput[]; kernelLayout?: string; columns?: number; panesPerPage?: number; task?: TaskMembership } | { code: string; error: string };
-type ComposedTerminalView = ComposedView & { kernelLayout?: string };
-type TileProvider = Pick<TerminalProvider, "panesPerPage" | "pinsWritableSeats">;
+type ComposedTerminalView = ComposedView & { kernelLayout?: string; seatsRunInRex?: true };
+type TileProvider = Pick<TerminalProvider, "name" | "panesPerPage" | "pinsWritableSeats">;
 
 export class TerminalService {
   private localTmux?: Promise<string | undefined>;
@@ -508,6 +510,7 @@ export class TerminalService {
   private async providerNameFor(req: OpenViewRequest): Promise<{ name: string; fellBack: boolean }> {
     const named = req.provider?.trim();
     if (named || req.session !== undefined) return { name: named || DEFAULT_PROVIDER, fellBack: false };
+    if (this.deps.resolveRexSession) return { name: "rex", fellBack: false };
     for (const name of DEFAULT_PROVIDER_ORDER) {
       const candidate = this.deps.resolveProvider(name);
       if (!candidate) continue;
@@ -616,7 +619,7 @@ export class TerminalService {
       localTmux: await this.resolveLocalTmux(),
       localTmuxServer: this.getTmuxServerArgs(),
       localTmuxServerMode: daemonTmuxServerInfo()?.mode,
-      ...(provider?.pinsWritableSeats ? { pinWritableSeats: true } : {}),
+      ...(provider?.pinsWritableSeats ? { pinWritableSeats: true } : {}), forRex: provider?.name === "rex",
       ...(viewportColumns !== undefined ? { viewportColumns } : {}),
     });
     composed.rigName = identity.name;
@@ -635,7 +638,8 @@ export class TerminalService {
     const resolved = await this.resolveView(view);
     if ("code" in resolved) return resolved;
     const rigViewer = resolved.rigViewer === true;
-    const composed = composeView(resolved.id, await this.refineLiveness(resolved.members), { resolveHost: (id) => this.deps.resolveHost(id), panesPerPage: resolved.panesPerPage ?? provider?.panesPerPage, localTmux: await this.resolveLocalTmux(), localTmuxServer: this.getTmuxServerArgs(), localTmuxServerMode: daemonTmuxServerInfo()?.mode, ...(provider?.pinsWritableSeats ? { pinWritableSeats: true } : {}) });
+    const composed: ComposedTerminalView = composeView(resolved.id, await this.refineLiveness(resolved.members), { resolveHost: (id) => this.deps.resolveHost(id), panesPerPage: resolved.panesPerPage ?? provider?.panesPerPage, localTmux: await this.resolveLocalTmux(), localTmuxServer: this.getTmuxServerArgs(), localTmuxServerMode: daemonTmuxServerInfo()?.mode, ...(provider?.pinsWritableSeats ? { pinWritableSeats: true } : {}), forRex: provider?.name === "rex" });
+    if (this.deps.resolveRexSession) composed.seatsRunInRex = true;
     if (resolved.rigName !== undefined) composed.rigName = resolved.rigName;
     const saved = view.startsWith("saved:") ? this.deps.viewsStore.get(view.slice(6))
       : !/^(qitem|mission|slice|pod|seat|rig):/.test(view) ? this.deps.viewsStore.get(view) : null;
@@ -1123,7 +1127,7 @@ export class TerminalService {
       const inventory = await this.deps.listRigSeatsBatch?.(result.rigIdentities.map(rig => rig.id));
       for (const entry of entries) {
         const rows = entry.kind === "derived" ? inventory?.get(entry.view.slice(4)) : undefined;
-        const plan = rows ? composeView(entry.view, await this.refineLiveness(deriveViewMembers(rows, { readOnly: false })), { resolveHost: id => this.deps.resolveHost(id), panesPerPage: this.deps.resolveProvider(DEFAULT_PROVIDER)?.panesPerPage, localTmux: await this.resolveLocalTmux(), localTmuxServer: this.getTmuxServerArgs(), localTmuxServerMode: daemonTmuxServerInfo()?.mode })
+        const plan = rows ? composeView(entry.view, await this.refineLiveness(deriveViewMembers(rows, { readOnly: false })), { resolveHost: id => this.deps.resolveHost(id), panesPerPage: this.deps.resolveProvider(DEFAULT_PROVIDER)?.panesPerPage, localTmux: await this.resolveLocalTmux(), localTmuxServer: this.getTmuxServerArgs(), localTmuxServerMode: daemonTmuxServerInfo()?.mode, forRex: true })
           : await this.resolveComposed(entry.view, this.deps.resolveProvider(DEFAULT_PROVIDER) ?? undefined);
         if ("code" in plan) continue;
         result.catalog.push({ ...entry, members: [...plan.opened, ...plan.absent, ...plan.degraded].map((m) => m.seat), ready: plan.opened.length, absent: plan.absent.length, degraded: plan.degraded.length, pages: plan.pages.length });
@@ -1278,7 +1282,8 @@ export class TerminalService {
         const herdrCoreAddress = alive && this.deps.resolveHerdrCoreAddress
           ? await this.deps.resolveHerdrCoreAddress(m.tmuxSession)
           : m.herdrCoreAddress ?? null;
-        out.push({ ...m, alive, ...(herdrCoreAddress ? { herdrCoreAddress } : {}) });
+        const rexSession = alive ? await this.deps.resolveRexSession?.(m.tmuxSession) : null;
+        out.push({ ...m, alive, ...(herdrCoreAddress ? { herdrCoreAddress } : {}), ...(rexSession ? { rexSession } : {}) });
       } else {
         out.push(m);
       }

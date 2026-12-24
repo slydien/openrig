@@ -3,6 +3,8 @@
 import type { ResumeResult } from "./claude-resume.js";
 import type { AntigravityRuntimeAdapter } from "./antigravity-runtime-adapter.js";
 import type { NodeBinding } from "../domain/runtime-adapter.js";
+import type { SessionRegistry } from "../domain/session-registry.js";
+import { validateResumeToken } from "../domain/resume-token-validation.js";
 
 export { type ResumeResult };
 
@@ -68,4 +70,17 @@ export class AntigravityResumeAdapter {
       ...(result.warnings ? { warnings: result.warnings } : {}),
     };
   }
+}
+
+/** Save the conversation agy's own seat state names, so the seat can be resumed. The next hook tries again on a failure. */
+export function saveAntigravityConversation(sessions: Pick<SessionRegistry, "findResumeContextByName" | "resumeTokenMatches" | "updateResumeToken">,
+  adapter: Pick<AntigravityRuntimeAdapter, "readLiveConversationId">, sessionName: string): void {
+  try {
+    const session = sessions.findResumeContextByName(sessionName);
+    if (session?.runtime !== "antigravity") return;
+    const checked = validateResumeToken("antigravity", adapter.readLiveConversationId(sessionName));
+    if (checked.ok && !sessions.resumeTokenMatches(session.sessionId, checked.resumeType, checked.token)) {
+      sessions.updateResumeToken(session.sessionId, checked.resumeType, checked.token, "hook");
+    }
+  } catch { /* A missing id only means this seat can't be resumed yet. */ }
 }

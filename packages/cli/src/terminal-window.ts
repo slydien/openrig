@@ -31,7 +31,7 @@ interface Preview {
   status: { launch?: { socketPath: string; session?: string }; providers?: Array<{ liveness?: { alive?: boolean }; status?: { launch?: { socketPath?: string } } }> };
   rigViewer?: boolean;
   viewDescriptor?: { kind?: "following" | "fixed"; name?: string };
-  composed: { id: string; localTmuxServer?: readonly string[]; opened: Pane[]; pages: Pane[][]; columns?: number; kernelLayout?: string; spaceLabel?: string; absent: OpenViewResult["absent"]; degraded: OpenViewResult["degraded"] };
+  composed: { id: string; localTmuxServer?: readonly string[]; opened: Pane[]; pages: Pane[][]; columns?: number; kernelLayout?: string; seatsRunInRex?: true; spaceLabel?: string; absent: OpenViewResult["absent"]; degraded: OpenViewResult["degraded"] };
   skipped?: Array<{ seat: string; reason: string }>;
   /** The composed view's remote tiles, complete; an older daemon's preview omits it, so their hosts are unknown. */
   remote?: Array<{ seat: string; host: string }>;
@@ -522,6 +522,9 @@ export async function openTerminalWindow(client: DaemonClient, view: string, req
     }
     if (session !== undefined && (preview.data.session !== session || preview.data.status.launch?.session !== session || !preview.data.status.launch.socketPath)) {
       return failed("The daemon did not confirm the requested Herdr session. Update the daemon before opening a named session.");
+    }
+    if (requestedProvider === undefined && !following && session === undefined && preview.data.composed.seatsRunInRex) {
+      return await openRexView(client, view, deps, expectedPlan);
     }
     const launchTarget = preview.data.status.launch;
     let { composed, planId, remote } = preview.data;

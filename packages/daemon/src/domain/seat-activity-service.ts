@@ -234,7 +234,7 @@ export class SeatActivityService {
       let codexFrameWorking = false;
       let codexFrameProofAt: string | undefined;
       // A declared-hooks community seat reads its prompt from the same structural frame as Codex (below).
-      const presetPrompt = seat?.inventory?.activityHooks !== undefined;
+      const presetPrompt = readsDialogFrame(seat);
       const frame = (seat?.inventory?.runtime === "codex" || presetPrompt) && this.structuralActivity
         ? this.structuralActivity.getStructuralActivity(paneId) : null;
       if (seat?.inventory?.runtime === "codex" && this.structuralActivity) {
@@ -298,7 +298,7 @@ export class SeatActivityService {
       if (seat && (seat.inventory?.runtime === "codex" || presetPrompt) && this.structuralActivity) {
         const sourceId = presetPrompt ? PRESET_STRUCTURAL_PROMPT_SOURCE : CODEX_STRUCTURAL_PROMPT_SOURCE;
         const prompt = frame && this.codexFrameQualifies(seat, frame.captureStartedAt, frame.pane, presetPrompt ? "if-known" : "required")
-          ? presetPrompt ? presetPromptObservation(frame) : codexPromptObservation(frame, paneId) : null;
+          ? presetPrompt ? presetPromptObservation(frame, seat.inventory?.runtime === "antigravity") : codexPromptObservation(frame, paneId) : null;
         if (prompt) {
           seat.structuralPrompt = { freshMs: Date.parse(frame!.checkedAt ?? frame!.observedAt),
             startedMs: Date.parse(frame!.captureStartedAt!), ...(frame!.pane ? { pane: frame!.pane } : {}) };
@@ -1111,7 +1111,7 @@ export class SeatActivityService {
     // it expire too. A declared-hooks preset's holds the same way, its pane checked where known, and only while its
     // capture started after the seat's latest hook: the next hook post outranks it at once.
     const prompt = seat.structuralPrompt;
-    const presetPrompt = seat.inventory?.activityHooks !== undefined;
+    const presetPrompt = readsDialogFrame(seat);
     const latestHookAt = presetPrompt ? Date.parse(this.latestByRung(seat, "lifecycle-hooks")?.observedAt ?? "") : NaN;
     if (prompt && (this.now().getTime() - prompt.freshMs >= DEFAULT_STRUCTURAL_STALE_MS || prompt.startedMs < seat.inventorySinceMs
         || (prompt.pane ? !this.fromCodexOccupant(seat, prompt.pane, presetPrompt ? "if-known" : "required") : !presetPrompt)
@@ -1283,11 +1283,18 @@ function codexPromptObservation(frame: StructuralObservation, sessionName: strin
   return null;
 }
 
+/** Seats whose dialogs are read from a frame newer than their latest hook: a community preset with declared hooks, and
+ *  Antigravity, which posts no hook when a tool starts waiting for approval. */
+function readsDialogFrame(seat: SeatLadderState | null | undefined): boolean {
+  return seat?.inventory?.activityHooks !== undefined || seat?.inventory?.runtime === "antigravity";
+}
+
 /** What a qualified frame of a declared-hooks community seat says: a picker or permission prompt on screen (1), observed
  *  at the capture's start. Null for anything else, a draft in the input box included, which withdraws the source: a
- *  person typing, or type-ahead during a long tool call, isn't a question, and the source never reads idle. */
-function presetPromptObservation(frame: StructuralObservation): { observedAt: string; needsInput: NeedsInputShape } | null {
-  return frame.state === "attention" && DIALOG_PROMPT_REASONS.has(frame.reason ?? "")
+ *  person typing, or type-ahead during a long tool call, isn't a question, and the source never reads idle.
+ *  With `ownReportOnly`, only the agent's own report that it is blocked counts, not what its screen looks like. */
+function presetPromptObservation(frame: StructuralObservation, ownReportOnly: boolean): { observedAt: string; needsInput: NeedsInputShape } | null {
+  return frame.state === "attention" && (frame.agentReportsBlocked || (!ownReportOnly && DIALOG_PROMPT_REASONS.has(frame.reason ?? "")))
     ? { observedAt: frame.captureStartedAt!, needsInput: { count: 1, reason: frame.reason } } : null;
 }
 

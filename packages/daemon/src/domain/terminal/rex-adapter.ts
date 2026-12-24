@@ -145,6 +145,24 @@ export class RexAdapter implements TerminalProvider {
     return numbered(n);
   }
 
+  /** Seats that run in Rex are already tabs there, in their rig's session: the view is that session, and only the other
+   *  seats (on another host) need tiles. */
+  private async showOwnTabs(view: ComposedView, own: ComposedPane[]): Promise<OpenViewResult> {
+    const rest = view.opened.filter((pane) => !pane.rexSession);
+    const tiles = rest.length === 0 ? null
+      : await this.openView({ ...view, opened: rest, pages: view.pages.map((page) => page.filter((pane) => !pane.rexSession)).filter((page) => page.length > 0) });
+    let listed: Array<{ session_id?: unknown; label?: unknown }> = [];
+    try { listed = (await this.transport.request("session.list", {}))["sessions"] as typeof listed ?? []; } catch { /* the id names it */ }
+    const spaces = [...new Set(own.map((pane) => pane.rexSession!))].map((id) => {
+      const label = listed.find((session) => session.session_id === id)?.label;
+      return { id, label: typeof label === "string" && label ? label : id };
+    });
+    const notes = [`These seats run in Rex, each in its own tab of session ${spaces.map(({ label }) => `"${label}"`).join(", ")}; nothing was copied.`,
+      ...(tiles?.space ? [`Seats on other hosts are in session "${tiles.space.label}".`] : []), ...(tiles?.notes ?? [])];
+    return { provider: this.name, ok: true, opened: [...own.map((pane) => pane.seat), ...(tiles?.opened ?? [])], pages: own.length + (tiles?.pages ?? 0),
+      absent: [...view.absent], degraded: tiles?.degraded ?? [...view.degraded], space: spaces[0]!, notes };
+  }
+
   async openView(view: ComposedView): Promise<OpenViewResult> {
     const degraded: DegradedSeat[] = [...view.degraded];
     const opened: string[] = [];
@@ -158,6 +176,8 @@ export class RexAdapter implements TerminalProvider {
       return { ...base, ok: false, pages: 0, code: "rex_unavailable", error: `${probe.detail ?? "the Rex server is not answering"}; is Rex running?` };
     }
     if (view.pages.length === 0) return { ...base, ok: view.opened.length === 0, pages: 0 };
+    const own = view.opened.filter((pane) => pane.rexSession);
+    if (own.length > 0) return this.showOwnTabs(view, own);
 
     const labels = planTileLabels(view, this.newLaunchToken());
     // A saved view can resolve to a rig: id too; only a rig view opened as such takes its seats' names.

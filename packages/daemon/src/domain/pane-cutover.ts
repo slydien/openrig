@@ -4,8 +4,7 @@ import { exitPaneRuntime, pinTerminal, type RuntimeExitTmux, type TerminalPin } 
 
 /** The tmux operations an in-place cutover needs: hold the pane, signal its root process, watch it die. With the runtime
  *  exit's operations too (the real adapter has them), a Claude Code or Codex occupant exits through its own shutdown first. */
-export type PaneCutoverTmux = Pick<TmuxAdapter, "setRemainOnExit" | "signalPaneProcess" | "isPaneDead">
-  & Partial<Pick<TmuxAdapter, "inPlaceReplacementRefusal">> & Partial<RuntimeExitTmux>;
+export type PaneCutoverTmux = Pick<TmuxAdapter, "setRemainOnExit" | "signalPaneProcess" | "isPaneDead"> & Partial<RuntimeExitTmux>;
 
 export interface PaneCutoverTiming {
   pollMs: number;
@@ -62,7 +61,6 @@ export async function terminatePaneInPlace(
   occupant?: PaneOccupant,
   standby?: { beforeEffect: () => Promise<void>; witness: StandbySignalWitness; processesGone: () => Promise<boolean> },
 ): Promise<PaneTerminationResult> {
-  if (tmux.inPlaceReplacementRefusal) return { ok: false, message: tmux.inPlaceReplacementRefusal };
   const failures: string[] = [];
   // The pane's terminal (null: unreadable), which the signals and typed input below are held to.
   const terminal = occupant?.terminal !== undefined ? occupant.terminal : occupant && tmux.paneTerminal ? await tmux.paneTerminal(paneId) : undefined;

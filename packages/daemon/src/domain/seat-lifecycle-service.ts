@@ -181,7 +181,6 @@ export interface SeatRefusal {
   code:
     | "terminal_policy_refused"
     | "terminal_policy_unavailable"
-    | "in_place_unsupported_backend"
     | "not_claude"
     | "seat_ref_required"
     | "seat_not_found"
@@ -2660,9 +2659,6 @@ export class SeatLifecycleService {
     if (node.runtime !== runtime) {
       return { ok: false, code: runtime === "codex" ? "not_codex" : "not_claude", message: `Seat "${seatRef}" runs ${node.runtime ?? "an unknown runtime"}; in-place restart supports Codex and Claude Code seats only.` };
     }
-    // Here, so a --plan doesn't promise it either.
-    const { inPlaceReplacementRefusal } = this.tmuxAdapter;
-    if (inPlaceReplacementRefusal) return { ok: false, code: "in_place_unsupported_backend", message: inPlaceReplacementRefusal };
     if (preferenceHoldsLifecycle(this.tmuxAdapter.deliveryGuard?.preference(node.id))) {
       return { ok: false, code: "typing_guard_enabled", message: "Typing protection blocks lifecycle operations for this seat; nothing was restarted." };
     }

@@ -537,14 +537,6 @@ export class SeatHandoverService {
           : result;
       });
     }
-    // Before the dry run, so a preview doesn't promise it either. A discovered successor runs in its own terminal.
-    const { inPlaceReplacementRefusal } = this.tmuxAdapter;
-    if (inPlaceReplacementRefusal) {
-      const requested = parseHandoverSource(input.source);
-      if (requested.ok && requested.source.mode !== "discovered") {
-        return { ok: false, code: "source_not_supported", message: inPlaceReplacementRefusal, guidance: "The current conversation and seat binding were kept." };
-      }
-    }
     if (input.dryRun) {
       const planResult = this.planner.plan({ ...input, dryRun: true });
       if (planResult.ok) {

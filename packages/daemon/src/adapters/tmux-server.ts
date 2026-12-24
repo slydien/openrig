@@ -56,11 +56,26 @@ let daemonServerArgs: string[] = [];
 let daemonServerSelection: TmuxServerSelection | undefined;
 let daemonAttachCommand: readonly string[] = ["tmux"];
 
+let daemonSeatsRunInRex = false;
+
 /** Recorded once at daemon startup, before reconciliation or launch. */
 export function setDaemonTmuxServer(args: readonly string[], selection?: TmuxServerSelection): void {
   daemonServerArgs = [...args];
   daemonServerSelection = selection;
   daemonAttachCommand = ["tmux"];
+}
+
+/** Shows a seat that runs in Rex: its rig's session there. */
+export function rexOpenCommand(session: string): string {
+  return `rig terminal open ${shellWord(`rig:${session.slice(session.lastIndexOf("@") + 1)}`)} --provider rex`;
+}
+
+/** Seats that run directly in Rex have no tmux session to attach to: the attach command opens their rig in Rex. */
+export function setDaemonSeatsRunInRex(on: boolean): void { daemonSeatsRunInRex = on; }
+
+/** What to tell a person about a seat whose Rex tab is gone, or null when seats don't run in Rex. */
+export function closedRexTabGuidance(rigName: string, logicalId: string): string | null {
+  return daemonSeatsRunInRex ? `its Rex tab is closed, so its agent isn't running; to bring it back: rig launch ${shellWord(rigName)} ${shellWord(logicalId)}` : null;
 }
 
 /** Pin generated recovery guidance to the daemon's resolved executable. */
@@ -170,6 +185,7 @@ export function exactTarget(target: string): string {
  *  command, and with MAGIC_EQUAL_SUBST it can expand one inside a `name=value` word, so any
  *  session word carrying `=` is forced into quotes. A shell passes those quotes through. */
 export function tmuxAttachCommand(session: string, command: readonly string[] = daemonAttachCommand): string {
+  if (daemonSeatsRunInRex) return rexOpenCommand(session);
   if (!command[0] || [...command, ...daemonServerArgs, session].some(value => value.includes("\0"))) throw new Error("Invalid attach command argv");
   if (process.platform !== "win32") {
     const word = tmuxSessionWord(session);
