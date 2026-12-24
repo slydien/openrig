@@ -1128,6 +1128,9 @@ export interface NodeInventoryEntry {
   /** #2456: the required startup files this occupant started without, from the latest `seat.handover_completed` event while
    *  its successor session is the seat's current one. A later launch or handover starts a new session, which clears it. */
   startedWithoutRequired?: string[];
+  /** Set for a seat OpenRig had running whose own Rex tab is gone (someone closed it, or Rex restarted): what happened and
+   *  how to get the seat back. OpenRig never relaunches it by itself. */
+  closedTerminal?: string;
   /** PL-007: per-node workspace block when the rig declares a workspace.
    *  workspaceRoot mirrors RigSpec.workspace.workspaceRoot. activeRepo is
    *  the repo whose path contains the node's cwd, or RigSpec.workspace.

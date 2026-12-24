@@ -6,7 +6,7 @@ import { basename as pathBaseName, join as pathJoin, isAbsolute as pathIsAbsolut
 import { getDefaultOpenRigPath } from "../openrig-compat.js";
 import { randomUUID } from "node:crypto";
 import type { ComposerSnapshot } from "../domain/composer-prompts.js";
-import type { TerminalBackendKind } from "../domain/terminal-backend.js";
+import type { SeatAgentStatus, TerminalBackendKind } from "../domain/terminal-backend.js";
 import type { TerminalServerObservation } from "../domain/terminal-server-reachability.js";
 import { inspectComposerInput } from "../domain/session-transport.js";
 import { parentSessionEnvKeys, removeParentSessionEnv } from "../domain/parent-session-env.js";
@@ -398,7 +398,9 @@ function parentSessionEnvWarning(target: string, err: unknown): string {
  *  session that is gone or an empty capture. */
 export interface PaneCapture { text: string | null; capturedAt: Date; /** The listing lacked the session. */ missing?: true;
   /** The pane and its process that this capture read, from the same tmux call (#2515). */
-  pane?: { id: string; pid: number } }
+  pane?: { id: string; pid: number };
+  /** What the agent in the pane says it's doing, on a backend that reads it (Rex); null when it said nothing. */
+  agentStatus?: SeatAgentStatus | null }
 
 /** The most sessions one batched capture chains (#308). Not a byte bound: a chunk whose output overflows exec's buffer
  *  fails and is split in half. */
@@ -1783,9 +1785,6 @@ export class TmuxAdapter {
   ) { this.serverArgs = [...serverArgs]; }
 
   readonly backendKind: TerminalBackendKind = "tmux";
-  /** Set by a backend that can't replace a seat's agent inside its terminal: why, for a caller to refuse with before it
-   *  stops the agent it would then be unable to replace. */
-  readonly inPlaceReplacementRefusal?: string = undefined;
 
   protected readonly serverArgs: readonly string[];
 
@@ -2638,7 +2637,7 @@ export class TmuxAdapter {
     let created = false;
     try {
       if (path) {
-        await this.fileOps.writeFile(path, `/bin/rm -f -- ${shellQuote(path)} 2>/dev/null || command rm -f -- ${shellQuote(path)} || true\n${options.execInScript ? "exec " : ""}${command}\n`, { mode: 0o600, flag: "wx" });
+        await this.fileOps.writeFile(path, `/bin/rm -f -- ${shellQuote(path)} 2>/dev/null || command rm -f -- ${shellQuote(path)} || true\n${!options.execInScript ? "" : /^[A-Za-z_]\w*=/.test(command) ? "exec env " : "exec "}${command}\n`, { mode: 0o600, flag: "wx" });
         created = true;
       }
       options.onInvocation?.(invocation);

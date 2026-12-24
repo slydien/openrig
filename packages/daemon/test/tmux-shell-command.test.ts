@@ -74,6 +74,13 @@ describe("shell launch transport", () => {
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
+  it("replaces the staging shell with a command that starts with variables, as agy's does", async () => {
+    const f = fixture();
+    expect(await f.adapter.sendShellCommand("pane", "OPENRIG_X='a b' /bin/sh -c 'echo \"$$ $OPENRIG_X\"'", undefined, { execInScript: true })).toEqual({ ok: true });
+    const [own, launched] = execFileSync("/bin/sh", ["-c", `echo $$\n${f.files.get(f.scriptPath)!}`], { encoding: "utf8" }).trim().split("\n");
+    expect(launched).toBe(`${own} a b`);
+  });
+
   it.each(["fish", "-fish"])("selects fish sourcing or the older-fish sh fallback before launching (%s)", async shell => {
     const f = fixture();
     vi.spyOn(f.adapter, "getPaneCommand").mockResolvedValue(shell);

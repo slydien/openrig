@@ -1,3 +1,4 @@
+import { saveAntigravityConversation } from "../src/adapters/antigravity-resume.js";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
@@ -370,5 +371,25 @@ describe("Antigravity CLI runtime support", () => {
       .toBe("returned_to_shell");
     expect(assessAntigravityProbe({ runtime: "antigravity", paneCommand: "agy", paneContent: "❯ " }).status)
       .toBe("resumed");
+  });
+});
+
+describe("saveAntigravityConversation", () => {
+  it("saves the conversation agy names after its launch, once, and only for an Antigravity seat with a valid id", () => {
+    const saved: string[] = [];
+    const sessions = (runtime: string) => ({
+      findResumeContextByName: () => ({ sessionId: "s1", nodeId: "n1", rigId: "r1", runtime, currentProvenance: null }),
+      resumeTokenMatches: (_id: string, _type: string, token: string) => saved.includes(token),
+      updateResumeToken: (_id: string, type: string, token: string) => { expect(type).toBe("antigravity_id"); saved.push(token); return true; },
+    });
+    const names = (id: string | null) => ({ readLiveConversationId: () => id });
+    const id = "f324d26d-e518-490b-ad04-a21bf4ab5a21";
+    saveAntigravityConversation(sessions("antigravity"), names(null), "dev@app");
+    saveAntigravityConversation(sessions("antigravity"), names("not an id; rm"), "dev@app");
+    saveAntigravityConversation(sessions("claude-code"), names(id), "dev@app");
+    expect(saved).toEqual([]);
+    saveAntigravityConversation(sessions("antigravity"), names(id), "dev@app");
+    saveAntigravityConversation(sessions("antigravity"), names(id), "dev@app");
+    expect(saved).toEqual([id]);
   });
 });

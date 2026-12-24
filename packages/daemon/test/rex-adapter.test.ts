@@ -11,7 +11,7 @@ import { buildRexGrid, rexLabel, type RexLayoutNode } from "../src/domain/termin
 import { buildGridRoot, type HerdrLayoutNode } from "../src/domain/terminal/herdr-adapter.js";
 import { RexError, type RexProbeResult, type RexTransport } from "../src/domain/terminal/rex-transport.js";
 import type { ComposedPane, ComposedView } from "../src/domain/terminal/terminal-provider.js";
-import { chunkPanes } from "../src/domain/terminal/view-composer.js";
+import { chunkPanes, composeView } from "../src/domain/terminal/view-composer.js";
 
 type Reply = (method: string, params: Record<string, unknown>) => Record<string, unknown> | Promise<Record<string, unknown>>;
 
@@ -109,6 +109,18 @@ describe("rex adapter: openView", () => {
     expect(res).toMatchObject({ provider: "rex", ok: false, code: "rex_unavailable", opened: [], pages: 0 });
     expect(res.error).toContain("rex server is not running");
     expect(requests).toEqual([]);
+  });
+
+  it("shows seats that run in Rex by their own tabs, and makes nothing", async () => {
+    const { transport, requests } = fakeRex();
+    const asked = async (method: string, params: Record<string, unknown>) => method === "session.list"
+      ? { sessions: [{ session_id: "session:app", label: "app" }] } : transport.request(method, params);
+    const member = (seat: string) => ({ seat, label: seat, tmuxSession: seat, host: null, readOnly: false, alive: true, rexSession: "session:app" });
+    const compose = (forRex: boolean) => composeView("rig:app", [member("a@app"), member("b@app")], { resolveHost: () => null, forRex });
+    const res = await new RexAdapter({ transport: { ...transport, request: asked }, sleep: noWait }).openView(compose(true));
+    expect(res).toMatchObject({ ok: true, opened: ["a@app", "b@app"], space: { id: "session:app", label: "app" }, degraded: [] });
+    expect(requests).toEqual([]);
+    expect(compose(false)).toMatchObject({ opened: [], degraded: [{ seat: "a@app", reason: expect.stringContaining("rig terminal open rig:app --provider rex") }, { seat: "b@app" }] });
   });
 
   it("an empty view has no side effects", async () => {

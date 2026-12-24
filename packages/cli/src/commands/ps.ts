@@ -97,6 +97,8 @@ export interface NodeEntry {
     needsInput: { count: number; reason: string | null };
     decidedBy: string | null;
   } | null;
+  /** A seat whose own Rex tab is gone: what happened and how to bring it back. */
+  closedTerminal?: string;
   identityVerdict?: { verdict?: string; reason?: string | null; observedAt?: string | null; evidence?: { observedCommand?: string | null } | null } | null;
   /** The daemon's reading beside the lifecycle: the current identity check saw a shell in the foreground and didn't verify
    *  the seat's agent. Absent otherwise. */
@@ -278,6 +280,7 @@ const ALLOWED_NODE_FIELDS = new Set([
   "statusLineDecision",
   "heldReason",
   "startedWithoutRequired",
+  "closedTerminal",
   "storedSessionStatus",
   "identityVerdict",
 ]);
@@ -678,9 +681,9 @@ export function formatCommunityHarnessLine(seat: string, app: NonNullable<NodeEn
 }
 
 function missingSessionGuidance(node: NodeEntry): string | null {
-  return node.identityVerdict?.reason === "session_missing_tmux_unavailable"
+  return node.closedTerminal ?? (node.identityVerdict?.reason === "session_missing_tmux_unavailable"
     ? "tmux session last observed missing; latest tmux reading unavailable; restore or relaunch the seat"
-    : node.identityVerdict?.reason === "session_missing" ? "tmux session missing; restore or relaunch the seat" : null;
+    : node.identityVerdict?.reason === "session_missing" ? "tmux session missing; restore or relaunch the seat" : null);
 }
 
 /** A recorded-running seat whose applicable identity check could not reach tmux: its liveness is
@@ -1101,7 +1104,7 @@ intentionallyStopped, standbyStopped, startupStatus, restoreOutcome, lifecycleSt
 resumeCommand, resumeCommandLabel, latestError, terminalActive, hasAssignedWork,
 assignedWorkCount, pendingWorkCount, inProgressWorkCount, blockedWorkCount,
 agentActivity, activityState, needsAttention, arbitratedNeedsInput, needsInputEvidence,
-contextUsage, heldReason, startedWithoutRequired, storedSessionStatus, identityVerdict.
+contextUsage, heldReason, startedWithoutRequired, closedTerminal, storedSessionStatus, identityVerdict.
 
 --host runs on a remote host declared in ~/.openrig/hosts.yaml (no current-rig
 default applied; the remote host's rigs are shown).

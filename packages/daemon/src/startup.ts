@@ -58,7 +58,8 @@ import { NodeLauncher } from "./domain/node-launcher.js";
 import { TmuxOptionDefaultsApplier } from "./domain/tmux-option-defaults.js";
 import { TmuxAdapter } from "./adapters/tmux.js";
 import { PsmuxAdapter } from "./adapters/psmux.js";
-import { setDaemonTmuxAttachCommand, setDaemonTmuxControl, setDaemonTmuxServer, tmuxServerArgs } from "./adapters/tmux-server.js";
+import { saveAntigravityConversation } from "./adapters/antigravity-resume.js";
+import { setDaemonTmuxAttachCommand, setDaemonTmuxControl, setDaemonSeatsRunInRex, setDaemonTmuxServer, tmuxServerArgs } from "./adapters/tmux-server.js";
 import { wireTerminalReachability } from "./domain/terminal-server-seats.js";
 import { selectTmuxServer, type TmuxServerMode } from "./domain/tmux-server-selection.js";
 import { CmuxAdapter } from "./adapters/cmux.js";
@@ -745,6 +746,7 @@ export async function createDaemon(opts?: DaemonOptions): Promise<DaemonResult> 
   // Inherit keeps the native execution environment; attachment metadata still names
   // its server for a new terminal. Isolated execution and attachment share a fixed socket.
   setDaemonTmuxServer(tmuxSelection?.serverArgs ?? (opts?.tmuxExec ? [] : tmuxServerArgs(process.env)), tmuxSelection);
+  setDaemonSeatsRunInRex(terminalBackendMode === "rex");
   const deliveryGuard = new SeatDeliveryGuard(db, target => resolveGuardTarget(db, target));
   deliveryGuard.recoverActivation();
   /** The seat's typing guard is at queue-only (#3076). An unknown seat, or a guard that can't be read, is not: the
@@ -1455,6 +1457,11 @@ export async function createDaemon(opts?: DaemonOptions): Promise<DaemonResult> 
     stateRoot: nodePath.join(OPENRIG_HOME, "state", "antigravity"),
     // The Claude collector also renders agy's status line (quotas); seats share its staged copy.
     stageStatusLineScript: () => claudeAdapter.stageContextCollector(),
+  });
+  // agy names its conversation at its first turn, after its launch was judged ready. Each of its hooks says a turn is under
+  // way, so the id its seat state holds by then is saved, and the seat can be resumed.
+  eventBus.subscribe(event => {
+    if (event.type === "agent.activity" && event.runtime === "antigravity") saveAntigravityConversation(sessionRegistry, antigravityAdapter, event.sessionName);
   });
   // OPR.0.5.1.1 — the stub runtime adapter (Pi-shaped node-script runner in a pane).
   // Same fsOps shape as Pi; the compiled runner entry lives in the daemon dist.
@@ -2769,6 +2776,7 @@ export async function createDaemon(opts?: DaemonOptions): Promise<DaemonResult> 
       ...(tmuxAdapter instanceof HerdrCoreAdapter
         ? { resolveHerdrCoreAddress: (session: string) => tmuxAdapter.getSeatAddress(session) }
         : {}),
+      ...(tmuxAdapter instanceof RexSeatAdapter ? { resolveRexSession: (session: string) => tmuxAdapter.rexSessionOf(session) } : {}),
       // #707: local tiles run the tmux the daemon resolves, not whatever the provider's PATH finds.
       resolveLocalTmux: async () => (await probeRegistry.probeCli("tmux")).detectedPath,
       rigViewersDir: nodePath.join(OPENRIG_HOME, "private", "terminal-rig-viewers"),

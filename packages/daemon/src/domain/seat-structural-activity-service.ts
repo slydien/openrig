@@ -1,5 +1,6 @@
 import type Database from "better-sqlite3";
 import type { PaneCapture, TmuxAdapter } from "../adapters/tmux.js";
+import type { SeatAgentStatus } from "./terminal-backend.js";
 import { communityHarnessPaneActivity, classifyPaneActivity, codexWorkingElapsed, isCodexLiveWorkingFrame, namesAnotherClientVersion, readSeatBeforePaste, type PaneActivityClassification } from "./session-transport.js";
 import { communityHarnessOf } from "./built-in-runtimes.js";
 import { detectCodexLimitBanner, type CodexLimitBanner } from "./provider/codex-limit-banner.js";
@@ -31,6 +32,8 @@ export interface StructuralObservation {
    *  no-op PTY redraws (such as periodic rate-limit refreshes that bump tmux window_activity without changing visible
    *  screen content) from real output. An unrecognized or merely quiet screen never carries it. */
   codexUnchangedFrame?: { captureStartedAt: string; observedAt: string };
+  /** The agent itself said it is waiting for a person, on a backend that reads agents' own reports (Rex). */
+  agentReportsBlocked?: true;
   /** Set when a later sweep found the pane unchanged since observedAt without capturing it. Freshness counts from it;
    *  observedAt stays the capture. */
   checkedAt?: string;
@@ -60,6 +63,19 @@ export function codexIdleEvidence(content: string, sessionName?: string): boolea
   // A notice cell wraps onto two-space-indented continuation rows; its first row leads with the marker.
   while (row >= 0 && /^ {2}\S/.test(lines[row]!)) row--;
   return composer > 0 && row >= 0 && /^⚠ \S/.test(lines[row]!);
+}
+
+/** The agent's own report over what its screen looks like, on a backend that reads reports (Rex). It decides, except that
+ *  an idle agent's screen can still show something for a person, such as a draft. */
+export function withAgentStatus(screen: PaneActivityClassification, status: SeatAgentStatus | null | undefined): PaneActivityClassification {
+  const evidence = status?.msg ?? null;
+  switch (status?.state) {
+    case "working": return { state: "agent_active", reason: "agent_reports_working", evidence };
+    case "blocked": return { state: "attention", evidence,
+      reason: status.kind === "permission" ? "permission_prompt" : status.kind === "question" ? "selection_prompt" : "agent_reports_blocked" };
+    case "idle": case "done": return screen.state === "attention" ? screen : { state: "agent_idle", reason: "agent_reports_idle", evidence };
+    default: return screen;
+  }
 }
 
 /**
@@ -146,6 +162,7 @@ export class SeatStructuralActivityService {
     let content: string | null;
     let observedAt: Date | null = null;
     let pane: StructuralObservation["pane"];
+    let agentStatus: PaneCapture["agentStatus"];
     // Completion can lag the bytes: use a lower bound taken before the actual read.
     const captureStartedAt = prefetched?.has(sessionName) ? prefetchedStartedAt : this.now();
     if (prefetched?.has(sessionName)) {
@@ -153,6 +170,7 @@ export class SeatStructuralActivityService {
       content = capture.text;
       observedAt = capture.capturedAt; // the capture's own time, never the end of the sweep (#309 review)
       pane = capture.pane;
+      agentStatus = capture.agentStatus;
     } else {
       try {
         content = await this.tmuxAdapter.capturePaneContent(sessionName, this.captureLines);
@@ -169,10 +187,10 @@ export class SeatStructuralActivityService {
     }
     // A community seat's screen is read as its runtime's, as `rig send` reads it, so an answered dialog in its scrollback
     // is history here too. Only Codex's hook-review menu and command approval change the built-in structural classification.
-    const c = communityHarnessPaneActivity(classifyPaneActivity(content,
+    const c = withAgentStatus(communityHarnessPaneActivity(classifyPaneActivity(content,
       communityHarness ? { runtime: communityHarness }
         : runtime === "codex" && (looksLikeCodexHookReviewPrompt(content) || currentCodexCommandApproval(content) !== null)
-          ? { runtime } : {}), communityHarness, content);
+          ? { runtime } : {}), communityHarness, content), agentStatus);
     // Redraws from an unrecorded Codex layout cannot establish work or completed idle.
     // Keep positive work and attention visible; native hooks are resolved separately by the activity fold.
     const unrecognizedVersion = runtime === "codex" && c.state !== "attention" && c.state !== "agent_active" && namesAnotherClientVersion(content, "codex");
@@ -214,6 +232,7 @@ export class SeatStructuralActivityService {
       observedAt: at.toISOString(),
       ...(captureStartedAt ? { captureStartedAt: captureStartedAt.toISOString() } : {}),
       ...(pane ? { pane } : {}),
+      ...(agentStatus?.state === "blocked" ? { agentReportsBlocked: true as const } : {}),
       ...(captureStartedAt && seconds !== null ? { codexWorkingClock: { seconds, captureStartedAt: captureStartedAt.toISOString() } } : {}),
       ...(workingFrame ? { codexWorkingFrame: workingFrame } : {}),
       ...(codexUnchangedFrame ? { codexUnchangedFrame } : {}),

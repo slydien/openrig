@@ -19,6 +19,7 @@
 // (ssh vs http vs unknown) is resolved through the operator's read-only hosts
 // registry via the injected `resolveHost`.
 
+import { rexOpenCommand } from "../../adapters/tmux-server.js";
 import { pinnedTileAttachArgv, tileAttachArgv } from "./tile-attach.js";
 import type { HostEntry } from "../hosts/hosts-registry-reader.js";
 import type {
@@ -52,6 +53,8 @@ export interface ViewMemberInput {
   tmuxSession: string | null;
   /** Live herdr-core terminal address when this seat runs on the herdr-core backend. */
   herdrCoreAddress?: string | null;
+  /** The Rex session this seat's own tab is in, when it runs on the Rex backend. */
+  rexSession?: string | null;
   /** Structured host id when remote; null for a local seat. */
   host: string | null;
   /** View-only / cross-rig membership → read-only (`-r`) attach. */
@@ -81,6 +84,8 @@ export interface ComposeContext {
   /** Effective mode of the viewing instance. Inherit keeps plain remote tmux;
    *  isolated opts SSH tiles into remote instance-aware attachment. */
   localTmuxServerMode?: "inherit" | "isolated";
+  /** The view is for Rex, which can show a tab that is already in it. Nothing else can attach to one. */
+  forRex?: boolean;
   /** The provider's local writable tiles pin their seat instead of sizing it (a Herdr view). Remote tiles are unchanged. */
   pinWritableSeats?: boolean;
 }
@@ -211,6 +216,15 @@ export function composeView(
         host: null,
         reason: `tmux session ${m.tmuxSession} is not alive`,
       });
+      continue;
+    }
+    if (m.rexSession && m.tmuxSession) {
+      const openInRex = rexOpenCommand(m.tmuxSession);
+      if (!ctx.forRex) {
+        degraded.push({ seat: m.seat, host: "rex", reason: `it runs in Rex, which no other program can show; open it there: ${openInRex}` });
+        continue;
+      }
+      opened.push({ seat: m.seat, ...(m.runtime ? { runtime: m.runtime } : {}), label: m.label, paneCommand: openInRex, rexSession: m.rexSession, readOnly: m.readOnly });
       continue;
     }
     if (m.herdrCoreAddress) {

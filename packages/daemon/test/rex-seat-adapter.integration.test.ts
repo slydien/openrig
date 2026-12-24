@@ -9,6 +9,8 @@ import { RexRpcClient, rexServerEnvironment } from "../src/adapters/rex-rpc.js";
 import { RexSeatAdapter } from "../src/adapters/rex-seat-adapter.js";
 import { RexSeatStore } from "../src/adapters/rex-seat-store.js";
 import { rexSeatsSchema } from "../src/db/migrations/218_rex_seats.js";
+import { rexSeatPanesSchema } from "../src/db/migrations/219_rex_seat_panes.js";
+import { terminatePaneInPlace } from "../src/domain/pane-cutover.js";
 import { resolveRexBinary } from "../src/domain/terminal/rex-transport.js";
 
 const rex = process.platform === "win32" ? null : resolveRexBinary(process.env);
@@ -51,6 +53,7 @@ describe.skipIf(!rex)("seats in a real Rex server", () => {
 
   beforeAll(async () => {
     db.exec(rexSeatsSchema.sql);
+    db.exec(rexSeatPanesSchema.sql);
     fs.mkdirSync(path.join(root, "run"), { recursive: true, mode: 0o700 });
     fs.writeFileSync(path.join(root, "init.lua"), "");
     process.env.SHELL = "/bin/bash";
@@ -107,6 +110,61 @@ describe.skipIf(!rex)("seats in a real Rex server", () => {
     expect(files.filter((f) => fs.readFileSync(f).includes(SECRET))).toEqual([]);
     await adapter.killSession("dev@it");
   }, 60_000);
+
+  const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  const store = new RexSeatStore(db);
+  /** A program that ignores a closing terminal's signal, as an agent that hangs would. */
+  const runStubborn = async (seat: string): Promise<number> => {
+    await adapter.sendText(seat, `node -e "process.on('SIGHUP', () => {}); console.log('agent', process.pid); setInterval(() => {}, 1000)"`);
+    await adapter.sendKeys(seat, ["Enter"]);
+    const screen = await until("the agent", async () => /^agent (\d+)$/m.exec((await adapter.capturePaneScreen(seat)) ?? ""));
+    return Number(screen[1]);
+  };
+  /** Close the seat's tab as the app does, with undo: Rex hides it, and what runs in it goes on. */
+  const closeWithUndo = async (seat: string) => {
+    const { sessionId, blockId } = store.find(seat)!;
+    const { blocks } = await rpc.call<{ blocks: { block_id: string; window_id: string }[] }>("session.list_blocks", { session_id: sessionId });
+    const app = new RexRpcClient({ socketPath: socket });
+    await app.call("session.attach", { session_id: sessionId });
+    await app.call("session.close_window", { session_id: sessionId, window_id: blocks.find((block) => block.block_id === blockId)!.window_id, undoable: true });
+    return app;
+  };
+
+  it("never has two agents for a seat whose tab was closed with undo, also after a daemon restart", async () => {
+    await adapter.createSession("dev@it", root, {});
+    const agent = await runStubborn("dev@it");
+    const app = await closeWithUndo("dev@it");
+    expect(await adapter.probeSession("dev@it")).toEqual({ state: "absent" });
+    expect(alive(agent)).toBe(true);
+    const later = new RexSeatAdapter({ rpc: new RexRpcClient({ socketPath: socket }), store: new RexSeatStore(db), pipeDir: path.join(root, "pipes") });
+    expect(await later.createSession("dev@it", root, {})).toEqual({ ok: true });
+    expect(alive(agent)).toBe(false);
+    app.close();
+    await later.killSession("dev@it");
+    await later.closeControlClient();
+  }, 40_000);
+
+  it("replaces an agent in its pane, and exchanges a staged one with the seat", async () => {
+    await adapter.createSession("dev@it", root, { OPENRIG_NODE_ID: "n1", WHO: "first" });
+    const { pane, sessionId } = store.find("dev@it")!;
+    const shell = (await adapter.getPanePid(pane))!;
+    expect(await terminatePaneInPlace(adapter, pane, { pollMs: 50, timeoutMs: 3_000, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) })).toMatchObject({ ok: true });
+    expect(alive(shell)).toBe(false);
+    expect(await adapter.respawnPane(pane, "/bin/bash", { cwd: root, env: { WHO: "second" } })).toEqual({ ok: true });
+    await type('echo "I am $WHO $OPENRIG_NODE_ID"');
+    await screenShows("I am second n1");
+    expect((await rpc.call<{ blocks: unknown[] }>("session.list_blocks", { session_id: sessionId })).blocks).toHaveLength(1);
+
+    await adapter.createSession("openrig-switch-1", root, { OPENRIG_NODE_ID: "n1", OPENRIG_SESSION_NAME: "dev@it", WHO: "third" });
+    const staged = store.find("openrig-switch-1")!.pane;
+    expect(await adapter.swapRuntimeSwitchPanes({ nodeId: "n1", canonicalSession: "dev@it", stagingSession: "openrig-switch-1", canonicalPane: pane, stagedPane: staged })).toEqual({ ok: true });
+    await type('echo "I am $WHO $OPENRIG_NODE_ID"');
+    await screenShows("I am third n1");
+    expect(await adapter.killSession("openrig-switch-1")).toEqual({ ok: true });
+    const { windows } = await rpc.call<{ windows: { label: string }[] }>("session.view", { session_id: sessionId });
+    expect(windows.map((window) => window.label)).toEqual(["dev"]);
+    await adapter.killSession("dev@it");
+  }, 40_000);
 });
 
 describe("the person's own Rex server", () => {

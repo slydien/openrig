@@ -15,11 +15,11 @@ const POLL_MS = 25;
 
 // Without its pipe (Rex runs this again only if it restores the terminal's command) this is a plain shell. OSC7577_TOKEN
 // is what a program needs to ask Rex to relaunch it after a server restart; only OpenRig restarts a seat.
-const BOOTSTRAP = 'if [ -p "$1" ]; then eval "$(/bin/cat "$1")"; fi; unset OSC7577_TOKEN; exec "$2" -l';
+const BOOTSTRAP = 'if [ -p "$1" ]; then eval "$(/bin/cat "$1")"; fi; unset OSC7577_TOKEN; if [ -n "$3" ]; then exec "$2" -l -c "$3"; fi; exec "$2" -l';
 
-/** The terminal's command: read the environment from `pipe`, then become the login shell. */
-export function seatShellCommand(pipe: string, shell: string): string[] {
-  return ["/bin/sh", "-c", BOOTSTRAP, "openrig-seat", pipe, shell];
+/** The terminal's command: read the environment from `pipe`, then become the login shell, or run `command` with it. */
+export function seatShellCommand(pipe: string, shell: string, command?: string): string[] {
+  return ["/bin/sh", "-c", BOOTSTRAP, "openrig-seat", pipe, shell, ...(command ? [command] : [])];
 }
 
 /** The shell text that gives a seat its environment. What the Rex server itself was started with (another OpenRig's

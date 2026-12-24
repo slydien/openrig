@@ -76,6 +76,16 @@ describe("rig terminal open --window from Rex", () => {
     }
   });
 
+  it("goes to Rex from any terminal when the seats themselves run there", async () => {
+    const f = fixture({ env: { HOME: "/home/p" } });
+    const { data, status } = await f.get("/api/terminal/preview");
+    const inRexView = data as { composed: object };
+    f.get.mockImplementationOnce(async () => ({ status, data: { ...inRexView, status: {}, composed: { ...inRexView.composed, opened: [], seatsRunInRex: true } } }));
+    const result = await openTerminalWindow(f.client, "acme", undefined, f.deps);
+    expect(result).toMatchObject({ provider: "rex", ok: true, opened: ["op@acme"] });
+    expect(f.rexCalls().some((call) => call.startsWith("client.perform") && call.includes("session:new"))).toBe(true);
+  });
+
   it("opens the view in the caller's own Rex server and switches the app that shows it", async () => {
     const f = fixture();
     const result = await openTerminalWindow(f.client, "acme", undefined, f.deps, "rex-plan");
