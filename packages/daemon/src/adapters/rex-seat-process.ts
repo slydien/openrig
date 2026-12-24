@@ -44,11 +44,22 @@ async function signal(identity: ProcessIdentity, name: "SIGHUP" | "SIGKILL"): Pr
   catch (err) { if ((err as NodeJS.ErrnoException).code !== "ESRCH") throw err; }
 }
 
-/** What runs in front in the terminal whose own process is `root`: a seat's agent, or nothing but the shell itself. */
+/** What `root` started that runs in front in its terminal: a seat's agent, or nothing but the shell itself. Only a process
+ *  that leads its own group can own the terminal, and only its descendants are the seat's: others may share a terminal. */
 async function foregroundOf(root: ProcessIdentity): Promise<ProcessIdentity[]> {
   const { rows } = await readProcessTableCensusNow();
-  const group = rows.find((row) => row.pid === root.pid)?.tpgid;
-  const front = group === undefined || group <= 1 ? [] : rows.filter((row) => row.pgid === group && row.pid !== root.pid);
+  const byPid = new Map(rows.map((row) => [row.pid, row]));
+  const own = byPid.get(root.pid);
+  if (own?.pgid !== root.pid || own.tpgid === undefined || own.tpgid <= 1) return [];
+  const startedByRoot = (pid: number): boolean => {
+    const seen = new Set<number>();
+    for (let at = byPid.get(pid)?.ppid; at !== undefined && !seen.has(at); at = byPid.get(at)?.ppid) {
+      if (at === root.pid) return true;
+      seen.add(at);
+    }
+    return false;
+  };
+  const front = rows.filter((row) => row.pgid === own.tpgid && startedByRoot(row.pid));
   return (await Promise.all(front.map((row) => processIdentity(row.pid)))).filter((found): found is ProcessIdentity => !!found);
 }
 

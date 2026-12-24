@@ -648,7 +648,12 @@ export class RexSeatAdapter extends TmuxAdapter implements SeatTerminalBackend {
           try {
             await this.launch({ seat: record.seat, pane: record.pane, options, env, ...(opts?.cwd ? { cwd: opts.cwd } : {}), ...(command ? { command } : {}),
               ...(beside ? { beside: beside.record } : {}) });
-          } catch (err) { this.store.save(record); throw err; }
+          } catch (err) {
+            // Closing the failed terminal dropped both; the next try needs them.
+            this.store.save(record);
+            if (known) this.seatEnv.set(record.seat, known);
+            throw err;
+          }
           if (beside) await this.closeBlock(beside.record).catch(() => { /* an ended program's text left in the tab does no harm */ });
           const seat = this.deliveryGuard?.maybeTarget(paneTarget);
           if (seat && this.deliveryGuard!.ownsLifecycle(seat.nodeId)) this.deliveryGuard!.noteFreshLifecyclePane(seat.nodeId, record.pane);
@@ -658,6 +663,8 @@ export class RexSeatAdapter extends TmuxAdapter implements SeatTerminalBackend {
     }, false, "respawn");
   }
 
+  /** Only the terminals are exchanged. Each session name keeps its environment, as on tmux: the switch then reads the
+   *  successor's folder values from the staging name and copies them to the seat (`recordSuccessorFolderEnv`). */
   override async swapRuntimeSwitchPanes(input: { nodeId: string; stagingSession: string; canonicalSession: string; canonicalPane: string; stagedPane: string }): Promise<TmuxResult> {
     try {
       const created = this.freshManaged.get(input.stagingSession);

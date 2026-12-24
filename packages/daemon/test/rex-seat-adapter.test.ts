@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { joinedTail, RexSeatAdapter, rexKey } from "../src/adapters/rex-seat-adapter.js";
@@ -34,7 +34,7 @@ const blockOf = (seat: string) => rpc.blocks.get(recordOf(seat).blockId)!;
 const programs: ChildProcess[] = [];
 function runReal(block: FakeRexBlock): void {
   runCommand(block);
-  const program = spawn("sleep", ["60"], { stdio: "ignore" });
+  const program = spawn("sleep", ["60"], { stdio: "ignore", detached: true });
   programs.push(program);
   block.shellPid = program.pid!;
   block.foreground = { pid: program.pid!, name: "bash" };
@@ -266,6 +266,26 @@ describe("a tab closed with undo, which Rex hides while its agent still runs", (
   });
 });
 
+it.skipIf(process.platform === "win32")("never ends a program that only shares a terminal with the seat's", async () => {
+  // In a terminal of its own: a program in front that the "seat" didn't start.
+  const inTerminal = `
+    import { spawn } from "node:child_process";
+    import { endTerminalProcesses, processIdentity } from ${JSON.stringify(path.resolve(import.meta.dirname, "../src/adapters/rex-seat-process.ts"))};
+    const other = spawn("sleep", ["60"], { stdio: "ignore" });
+    const seat = spawn(process.execPath, ["-e", "process.on('SIGHUP', () => {}); process.stdout.write('up'); setInterval(() => {}, 1000)"], { stdio: ["ignore", "pipe", "ignore"] });
+    await new Promise((resolve) => seat.stdout.once("data", resolve));
+    await endTerminalProcesses(await processIdentity(seat.pid), 100);
+    console.log("seat " + (await processIdentity(seat.pid) ? "runs" : "ended") + ", other " + (await processIdentity(other.pid) ? "runs" : "ended"));
+    other.kill("SIGKILL");
+    process.exit(0);`;
+  const file = path.join(process.env.OPENRIG_HOME!, "shared-terminal.mts");
+  fs.writeFileSync(file, inTerminal);
+  const command = `${process.execPath} --import tsx ${file}`;
+  const args = process.platform === "darwin" ? ["-q", "/dev/null", "/bin/sh", "-c", command] : ["-qec", command, "/dev/null"];
+  const out = await new Promise<string>((resolve) => execFile("script", args, { cwd: path.resolve(import.meta.dirname, "..") }, (_err, stdout) => resolve(stdout)));
+  expect(out).toContain("seat ended, other runs");
+});
+
 describe("replacing an agent in place", () => {
   const timing = { pollMs: 5, timeoutMs: 2_000, sleep: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)) };
   beforeEach(async () => {
@@ -304,8 +324,20 @@ describe("replacing an agent in place", () => {
     expect(programs).toHaveLength(1);
   });
 
+  it("can be tried again after the new terminal failed to start", async () => {
+    await end("dev@app");
+    const { pane } = recordOf("dev@app");
+    Object.assign(adapter, { launchTimeoutMs: 50 });
+    rpc.onStart = () => { /* its shell never reads the environment */ };
+    expect(await adapter.respawnPane(pane, "/bin/bash")).toMatchObject({ ok: false });
+    Object.assign(adapter, { launchTimeoutMs: 5_000 });
+    rpc.onStart = runReal;
+    expect(await adapter.respawnPane(pane, "/bin/bash")).toEqual({ ok: true });
+    expect(await adapter.getSessionEnv("dev@app", "KEPT")).toBe("k");
+  });
+
   it("exchanges a staged successor with the seat, keeps each name's identity, and can undo it", async () => {
-    await adapter.createSession("openrig-switch-1", "/work", { OPENRIG_NODE_ID: "n1", OPENRIG_SESSION_NAME: "dev@app", OPENRIG_OCCUPANT_GENERATION: "g2" });
+    await adapter.createSession("openrig-switch-1", "/work", { OPENRIG_NODE_ID: "n1", OPENRIG_SESSION_NAME: "dev@app", OPENRIG_OCCUPANT_GENERATION: "g2", OPENRIG_SEAT_LAUNCH_DIR: "/successor" });
     expect([...rpc.sessions.values()]).toEqual(["app"]);
     expect([...rpc.blocks.values()].map((block) => block.label)).toEqual(["dev", "dev (replacing)"]);
     const seat = recordOf("dev@app"), staged = recordOf("openrig-switch-1");
@@ -316,6 +348,8 @@ describe("replacing an agent in place", () => {
     expect(recordOf("dev@app")).toMatchObject({ pane: staged.pane, blockId: staged.blockId, root: staged.root, identity: seat.identity });
     expect(recordOf("openrig-switch-1")).toMatchObject({ pane: seat.pane, blockId: seat.blockId, root: seat.root });
     expect([...rpc.blocks.values()].map((block) => block.label)).toEqual(["dev (replacing)", "dev"]);
+    // The switch copies the successor's folder values to the seat, reading them from the staging name after the exchange.
+    expect(await adapter.getSessionEnv("openrig-switch-1", "OPENRIG_SEAT_LAUNCH_DIR")).toBe("/successor");
     // As recovery does it, in a daemon that started later.
     const later = makeAdapter();
     expect(await later.adoptRuntimeSwitchStaging({ nodeId: "n1", stagingSession: "openrig-switch-1", pane: seat.pane, generations: ["g2"] })).toEqual({ ok: true });
