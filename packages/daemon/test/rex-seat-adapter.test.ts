@@ -7,6 +7,7 @@ import { joinedTail, RexSeatAdapter, rexKey } from "../src/adapters/rex-seat-ada
 import { RexSeatStore } from "../src/adapters/rex-seat-store.js";
 import { rexSeatsSchema } from "../src/db/migrations/218_rex_seats.js";
 import { SeatHandoverService } from "../src/domain/seat-handover-service.js";
+import { SeatLifecycleService } from "../src/domain/seat-lifecycle-service.js";
 import { SeatRuntimeSwitchService } from "../src/domain/seat-runtime-switch-service.js";
 import { terminatePaneInPlace } from "../src/domain/pane-cutover.js";
 import { resolveTerminalBackendMode } from "../src/domain/terminal-backend.js";
@@ -214,12 +215,29 @@ describe("replacing an agent in place", () => {
     expect(await adapter.hasSession("dev@app")).toBe(true);
   });
 
-  it("is refused by set-runtime and a staged fork before either launches a successor", async () => {
+  it("is refused by set-runtime, handover and restart before any of them plans or changes anything", async () => {
     const runtimeSwitch = Object.assign(Object.create(SeatRuntimeSwitchService.prototype) as SeatRuntimeSwitchService, { deps: { tmuxAdapter: adapter } });
     expect(await runtimeSwitch.setRuntime({ runtime: "codex", reason: "try" } as never)).toMatchObject({ ok: false, code: "runtime_switch_unsupported_backend" });
     const handover = Object.assign(Object.create(SeatHandoverService.prototype) as object, { tmuxAdapter: adapter }) as unknown as
-      { handoverStagedClaudeFork(input: object): Promise<unknown> };
-    expect(await handover.handoverStagedClaudeFork({})).toMatchObject({ ok: false, message: expect.stringContaining("Nothing was stopped") });
+      { handover(input: object): Promise<unknown> };
+    for (const source of [undefined, "rebuild", "fork:abc"]) {
+      for (const dryRun of [true, false]) {
+        expect(await handover.handover({ seatRef: "dev@app", reason: "try", source, dryRun })).toMatchObject({ ok: false, code: "source_not_supported" });
+      }
+    }
+    for (const runtime of ["codex", "claude-code"]) {
+      const lifecycle = Object.assign(Object.create(SeatLifecycleService.prototype) as object, { tmuxAdapter: adapter,
+        describe: () => ({ rigId: "r", nodeId: "n" }), rigRepo: { getRig: () => ({ nodes: [{ id: "n", runtime }] }) } }) as unknown as
+        { inPlaceSeat(resolved: object, seatRef: string, runtime: string): Promise<unknown> };
+      expect(await lifecycle.inPlaceSeat({}, "dev@app", runtime)).toMatchObject({ ok: false, code: "in_place_unsupported_backend" });
+    }
     expect(rpc.calls).toEqual([]);
   });
+});
+
+it("closes its connection when the daemon stops", async () => {
+  let closed = 0;
+  rpc.close = () => { closed++; };
+  await adapter.closeControlClient();
+  expect(closed).toBe(1);
 });

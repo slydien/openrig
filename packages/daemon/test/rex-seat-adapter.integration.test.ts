@@ -56,7 +56,7 @@ describe.skipIf(!rex)("seats in a real Rex server", () => {
     process.env.SHELL = "/bin/bash";
     await start();
   }, 20_000);
-  afterAll(async () => { await adapter.close(); await stop(); });
+  afterAll(async () => { await adapter.closeControlClient(); await stop(); });
 
   it("starts a seat with its environment, drives it, reads it and stops it", async () => {
     expect(await adapter.createSession("dev@it", root, { SEAT_SECRET: SECRET, SEAT_TEXT: "it's\n\"two\" $lines", OPENRIG_NODE_ID: "n1" })).toEqual({ ok: true });

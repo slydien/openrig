@@ -126,7 +126,8 @@ export class RexSeatAdapter extends TmuxAdapter implements SeatTerminalBackend {
     this.launchTimeoutMs = opts.launchTimeoutMs ?? 15_000;
   }
 
-  async close(): Promise<void> { this.rpc.close(); }
+  /** The daemon calls this as it stops. The seats keep running. */
+  override async closeControlClient(): Promise<void> { this.rpc.close(); }
 
   // --- Which terminal is a seat's ---
 
