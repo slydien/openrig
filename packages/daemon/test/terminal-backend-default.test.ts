@@ -4,7 +4,7 @@ import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ALL_MIGRATIONS } from "../src/db/all-migrations.js";
 import { migrate } from "../src/db/migrate.js";
-import { recordTerminalBackendInUse, terminalBackendInUse } from "../src/domain/terminal-backend.js";
+import { seatsRunningElsewhere, terminalBackendInUse } from "../src/domain/terminal-backend.js";
 import { SettingsStore } from "../src/domain/user-settings/settings-store.js";
 import { createDaemon } from "../src/startup.js";
 
@@ -35,6 +35,8 @@ describe("the update that makes Rex the default", () => {
     expect(updated((db) => seat(db, "a", "%12"))).toBe("tmux");
     expect(updated((db) => seat(db, "a", "%1000001"))).toBe("rex");
     expect(updated((db) => { seat(db, "a", "%3", "2026-01-01 10:00:00"); seat(db, "b", "t2", "2026-12-01 10:00:00"); })).toBe("herdr-core");
+    // A running seat counts before a stopped one's newer terminal.
+    expect(updated((db) => { seat(db, "a", "t31", "2026-12-01 10:00:00"); seat(db, "b", "%5", "2026-12-10 10:00:00", "exited"); })).toBe("herdr-core");
   });
 
   it("keeps the old default for seats that are all stopped, and leaves a new install to the new one", () => {
@@ -72,6 +74,29 @@ describe("a daemon with no terminal.backend setting", () => {
     expect(await start()).toBe("herdr-core");
   }, 60_000);
 
+  it("goes back to its seats after one start with another backend in the environment", async () => {
+    inDatabase((db) => { migrate(db, before); seat(db, "a", "t31"); });
+    for (const other of ["rex", "tmux"]) {
+      vi.stubEnv("OPENRIG_TERMINAL_BACKEND", other);
+      expect(await start()).toBe(other);
+      expect(configured()).toBeUndefined();
+      expect(warnings().join()).toContain("another backend, where it can't see them: a@app");
+      vi.stubEnv("OPENRIG_TERMINAL_BACKEND", undefined);
+      expect(await start()).toBe("herdr-core");
+      fs.rmSync(configFile(), { force: true });
+      inDatabase((db) => db.prepare("UPDATE sessions SET status = 'running'").run());
+      vi.mocked(console.warn).mockClear();
+    }
+  }, 60_000);
+
+  it.skipIf(process.platform === "win32")("doesn't keep a backend that was only in the environment, on a new install", async () => {
+    vi.stubEnv("OPENRIG_TERMINAL_BACKEND", "hc");
+    expect(await start()).toBe("herdr-core");
+    expect(configured()).toBeUndefined();
+    vi.stubEnv("OPENRIG_TERMINAL_BACKEND", undefined);
+    expect(await start()).toBe("rex");
+  }, 60_000);
+
   it("stays there when the config can't be written", async () => {
     inDatabase((db) => { migrate(db, before); seat(db, "a", "t31"); });
     vi.spyOn(SettingsStore.prototype, "set").mockImplementation(() => { throw new Error("read-only"); });
@@ -89,13 +114,16 @@ describe("a daemon with no terminal.backend setting", () => {
   }, 60_000);
 });
 
-it("names the seats still running in the backend a chosen setting leaves", () => {
+it("follows where seats are bound, and names the running ones another backend can't see", () => {
   const db = new Database(":memory:");
-  migrate(db, before);
-  seat(db, "a", "t31");
-  seat(db, "b", null, undefined, "exited");
   migrate(db, ALL_MIGRATIONS);
-  expect(recordTerminalBackendInUse(db, "herdr-core")).toEqual([]);
-  expect(recordTerminalBackendInUse(db, "rex")).toEqual(["a@app"]);
+  seat(db, "a", "t31");
+  expect(terminalBackendInUse(db)).toBe("herdr-core");
+  seat(db, "b", null, undefined, "exited");
+  expect(seatsRunningElsewhere(db, "herdr-core")).toEqual([]);
+  expect(seatsRunningElsewhere(db, "rex")).toEqual(["a@app"]);
+  expect(terminalBackendInUse(db)).toBe("herdr-core");
+  db.prepare("UPDATE bindings SET tmux_pane = '%1000001'").run();
   expect(terminalBackendInUse(db)).toBe("rex");
+  expect(seatsRunningElsewhere(db, "rex")).toEqual([]);
 });

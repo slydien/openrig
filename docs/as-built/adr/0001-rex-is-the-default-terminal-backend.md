@@ -9,7 +9,7 @@ The person wants to use OpenRig from the Rex app on their iPhone, so seats run d
 
 ## Consequences
 
-- A daemon that already has seats and no setting stays on their backend, because a daemon can't see seats in another one: they would be lost, and a relaunch would start second agents. The update that changed the default records the backend once, from the terminals the seats are bound to. The daemon then keeps that record current and saves the choice as `terminal.backend`, so `rig config` shows it.
+- A daemon that already has seats and no setting stays on their backend, because a daemon can't see seats in another one: they would be lost, and a relaunch would start second agents. The update that changed the default records the backend once, from the terminals the seats are bound to. After that the record follows the seats: it changes when one is bound to a terminal, never with a setting or a start alone. The daemon also saves the choice as `terminal.backend`, so `rig config` shows it.
 - Without Rex, a launch fails and says what to do. OpenRig doesn't fall back to another backend, because the seats would then be split between two.
 - Rex doesn't run on Windows, so herdr-core stays the default there.
 - Switching backends means stopping every rig, the kernel included, and starting them again.

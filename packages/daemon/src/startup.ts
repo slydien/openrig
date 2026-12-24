@@ -723,7 +723,7 @@ export async function createDaemon(opts?: DaemonOptions): Promise<DaemonResult> 
   const argvExec = controlExec ?? spawnedArgvExec;
   // What `rig doctor` reads of it (GET /api/adapters/tmux/control): asked for, and what the server allows.
   setDaemonTmuxControl({ requested: process.env.OPENRIG_TMUX_CONTROL === "1", ...(controlExec ? { status: controlExec.status } : {}) });
-  const { DEFAULT_TERMINAL_BACKEND, recordTerminalBackendInUse, resolveTerminalBackendMode, terminalBackendInUse } = await import("./domain/terminal-backend.js");
+  const { chosenTerminalBackend, DEFAULT_TERMINAL_BACKEND, resolveTerminalBackendMode, seatsRunningElsewhere, terminalBackendInUse } = await import("./domain/terminal-backend.js");
   const { HerdrCoreAdapter } = await import("./adapters/herdr-core-adapter.js");
   const { RexSeatAdapter } = await import("./adapters/rex-seat-adapter.js");
   const { RexSeatStore } = await import("./adapters/rex-seat-store.js");
@@ -736,7 +736,7 @@ export async function createDaemon(opts?: DaemonOptions): Promise<DaemonResult> 
   const hasExplicitTmuxTestStub = Boolean(opts?.tmuxExec || opts?.argvExec);
   const terminalBackendMode = resolveTerminalBackendMode({ configured: configuredTerminalBackend, hasExplicitTmuxTestStub, inUse: terminalBackendInUse(db) });
   if (!hasExplicitTmuxTestStub) {
-    if (backendSetting.source === "default" && terminalBackendMode !== DEFAULT_TERMINAL_BACKEND) {
+    if (!chosenTerminalBackend({ configured: configuredTerminalBackend }) && terminalBackendMode !== DEFAULT_TERMINAL_BACKEND) {
       // Kept for the seats that are already there. Written down, so `rig config` shows what this daemon really uses.
       const change = `To move to ${DEFAULT_TERMINAL_BACKEND}: stop every rig, then rig config set terminal.backend ${DEFAULT_TERMINAL_BACKEND} and restart the daemon.`;
       try {
@@ -746,10 +746,10 @@ export async function createDaemon(opts?: DaemonOptions): Promise<DaemonResult> 
         console.warn(`[terminal] This daemon's seats run in ${terminalBackendMode}, so it stays there. terminal.backend couldn't be saved (${(err as Error).message}), so rig config shows the default instead. ${change}`);
       }
     }
-    const left = recordTerminalBackendInUse(db, terminalBackendMode);
+    const left = seatsRunningElsewhere(db, terminalBackendMode);
     if (left.length > 0) {
-      console.warn(`[terminal] terminal.backend is now ${terminalBackendMode}, but these seats were still running in another backend, where this daemon can't see them: `
-        + `${left.join(", ")}. Set terminal.backend back, restart the daemon and stop them before you switch; otherwise a relaunch starts a second agent.`);
+      console.warn(`[terminal] This daemon now runs seats in ${terminalBackendMode}, but these were still running in another backend, where it can't see them: `
+        + `${left.join(", ")}. Go back to that backend (terminal.backend or OPENRIG_TERMINAL_BACKEND), restart the daemon and stop them before you switch; otherwise a relaunch starts a second agent.`);
     }
   }
   const tmuxAdapter: TmuxAdapter = terminalBackendMode === "herdr-core"

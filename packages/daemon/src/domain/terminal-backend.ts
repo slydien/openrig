@@ -28,6 +28,18 @@ export interface SeatAgentStatus {
 /** What runs seats when nothing else decides. Rex doesn't run on Windows. */
 export const DEFAULT_TERMINAL_BACKEND: TerminalBackendKind = process.platform === "win32" ? "herdr-core" : "rex";
 
+type BackendChoice = { env?: NodeJS.ProcessEnv; configured?: string | null };
+
+/** The backend someone chose, by environment variable or else by setting; null when nobody did. */
+export function chosenTerminalBackend(opts: BackendChoice = {}): TerminalBackendKind | null {
+  for (const raw of [(opts.env ?? process.env)["OPENRIG_TERMINAL_BACKEND"], opts.configured]) {
+    const value = raw?.trim().toLowerCase();
+    if (value === "tmux" || value === "rex" || value === "herdr-core") return value;
+    if (value === "hc") return "herdr-core";
+  }
+  return null;
+}
+
 /**
  * Resolve which PTY backend owns managed seats.
  * Precedence:
@@ -36,38 +48,31 @@ export const DEFAULT_TERMINAL_BACKEND: TerminalBackendKind = process.platform ==
  *   3. The backend this daemon's seats are on (`inUse`), so an update or a removed setting never leaves them behind
  *   4. Default: `"rex"` (unless `hasExplicitTmuxTestStub` is true)
  */
-export function resolveTerminalBackendMode(opts: {
-  env?: NodeJS.ProcessEnv;
-  configured?: string | null;
+export function resolveTerminalBackendMode(opts: BackendChoice & {
   hasExplicitTmuxTestStub?: boolean;
   inUse?: TerminalBackendKind | null;
 } = {}): TerminalBackendKind {
-  const envRaw = (opts.env ?? process.env)["OPENRIG_TERMINAL_BACKEND"]?.trim().toLowerCase();
-  if (envRaw === "tmux" || envRaw === "rex") return envRaw;
-  if (envRaw === "herdr-core" || envRaw === "hc") return "herdr-core";
-
-  const cfgRaw = opts.configured?.trim().toLowerCase();
-  if (cfgRaw === "tmux" || cfgRaw === "rex") return cfgRaw;
-  if (cfgRaw === "herdr-core" || cfgRaw === "hc") return "herdr-core";
-
+  const chosen = chosenTerminalBackend(opts);
+  if (chosen) return chosen;
   if (opts.hasExplicitTmuxTestStub) return "tmux";
   return opts.inUse ?? DEFAULT_TERMINAL_BACKEND;
 }
 
-/** The backend this daemon last ran its seats on; null while it has never had a seat. */
+/** The backend this daemon's seats are on, which the database keeps as seats are bound to terminals (migration 220); null
+ *  while there are none. */
 export function terminalBackendInUse(db: Database.Database): TerminalBackendKind | null {
   const row = db.prepare("SELECT backend FROM terminal_backend_in_use WHERE EXISTS (SELECT 1 FROM sessions)").get() as { backend: TerminalBackendKind } | undefined;
   return row?.backend ?? null;
 }
 
-/** Record the backend this daemon runs on from now. Returns the seats still bound to a running agent on the one before. */
-export function recordTerminalBackendInUse(db: Database.Database, backend: TerminalBackendKind): string[] {
-  const before = terminalBackendInUse(db);
-  const left = before === null || before === backend ? [] : (db.prepare(`
-    SELECT DISTINCT b.tmux_session AS seat FROM bindings b JOIN sessions s ON s.node_id = b.node_id AND s.status = 'running'
-    WHERE b.attachment_type = 'tmux' AND b.tmux_session IS NOT NULL ORDER BY seat`).all() as { seat: string }[]).map((row) => row.seat);
-  db.prepare("INSERT INTO terminal_backend_in_use (id, backend) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET backend = excluded.backend").run(backend);
-  return left;
+/** The running seats whose terminal, by its id, isn't one of `backend`'s: a daemon on `backend` can't see them. */
+export function seatsRunningElsewhere(db: Database.Database, backend: TerminalBackendKind): string[] {
+  const rows = db.prepare(`SELECT DISTINCT b.tmux_session AS seat, b.tmux_pane AS pane FROM bindings b
+    JOIN sessions s ON s.node_id = b.node_id AND s.status = 'running'
+    WHERE b.attachment_type = 'tmux' AND b.tmux_session IS NOT NULL AND b.tmux_pane IS NOT NULL ORDER BY seat`).all() as { seat: string; pane: string }[];
+  const of = (pane: string): TerminalBackendKind | null => /^%\d+$/.test(pane) ? (Number(pane.slice(1)) > 1_000_000 ? "rex" : "tmux")
+    : /(^|\/)t[0-9a-z]+$/.test(pane) ? "herdr-core" : null;
+  return rows.filter(({ pane }) => ![null, backend].includes(of(pane))).map(({ seat }) => seat);
 }
 
 export interface SeatTerminalBackend {
